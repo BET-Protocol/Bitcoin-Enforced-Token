@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "network": "solana-mainnet",
+  "stage": "mainnet-preparation",
+  "identity": null,
+  "market": null,
+  "services": {
+    "deposit": false,
+    "redeem": false,
+    "trading": false,
+    "jupiter": false
+  },
+  "custody": "V1 threshold custody",
+  "note": "Official mint identity is published after finalized creation and verification. Identity publication is not service activation."
+}

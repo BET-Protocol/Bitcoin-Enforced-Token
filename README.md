@@ -60,7 +60,7 @@ The full V1 laboratory lifecycle subsequently passed, including on-chain redempt
 
 ## How to get BET — after launch only
 
-BET is not available yet. Planned access: register a Solana receiving wallet and a verified native BTC deposit request; after confirmations and threshold approval receive BET. Once a real trading pool and routing are available, verify the official mint before swapping on Meteora or Jupiter. To redeem, submit a destination-bound burn request, not a plain token burn. Proposed issuance and redemption fees are 0.30%; final fees and minimums will be published before launch.
+Verify the official mint and current service status using the [release registry](release.json). Intended access: register a Solana receiving wallet and a verified native BTC deposit request; after confirmations and threshold approval receive BET. Once a real trading pool and routing are available, verify the official mint before swapping on Meteora or Jupiter. To redeem, submit a destination-bound burn request, not a plain token burn. Proposed issuance and redemption fees are 0.30%; final fees and minimums will be published before launch.
 
 Draft wallet metadata: [metadata.json](metadata.json). Logo: [PNG](assets/bet-logo.png) and [SVG](assets/bet-logo.svg).
 
@@ -89,9 +89,11 @@ No public funds should be accepted until these requirements are resolved and the
 
 ## Official information
 
-Project website: https://bet-protocol.github.io/Bitcoin-Enforced-Token/ (GitHub Pages deployment subject to activation).
+Project website and live dashboard: https://bet-protocol.github.io/Bitcoin-Enforced-Token/.
 
-This repository is the project information channel. The official mainnet mint and reserve addresses will be published here only after verification. There is no token sale, airdrop, deposit campaign or official trading pair at this stage.
+[Official mint registry](release.json) · [Mint publication procedure](RELEASE.md). The registry is published promptly after finalized identity verification; operational services require separate authorization.
+
+This repository is the project information channel. The official mainnet mint is published in the release registry immediately following finalized creation and verification. Identity publication does not enable deposit, redemption or trading services. There is no token sale, airdrop, deposit campaign or official trading pair at this stage.
 
 BET is an independent research project; it is not affiliated with Bitcoin Core, the Solana Foundation, Meteora or Jupiter. The logo represents the project's verification objective, not a certification or audit.
 
