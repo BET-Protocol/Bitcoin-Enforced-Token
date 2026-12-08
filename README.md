@@ -66,7 +66,7 @@ Draft wallet metadata: [metadata.json](metadata.json). Logo: [PNG](assets/bet-lo
 
 ## Post-quantum security direction
 
-We are evaluating standardized post-quantum encryption and signatures for operator communications and approvals. This does not make the underlying Bitcoin or Solana signature rules quantum-safe. Native-chain security remains a separate future research and migration requirement.
+A local operator-message protection prototype has been tested with ML-KEM-768, ML-DSA-65 and AES-256-GCM. See [post-quantum security status](PQC-STATUS.md). Production operator integration and review remain pending. This does not make the underlying Bitcoin or Solana signature rules quantum-safe. Native-chain security remains a separate future research and migration requirement.
 
 ## Security before launch
 
