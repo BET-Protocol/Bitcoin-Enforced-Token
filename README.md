@@ -58,9 +58,19 @@ All amounts above are test assets, not real funds. This is not an independent se
 
 The full V1 laboratory lifecycle subsequently passed, including on-chain redemption settlement and same-mint reserve migration. See [V1 laboratory acceptance and release gates](V1-STATUS.md). The initial architecture relies on threshold custody; Bitcoin-enforced withdrawal remains future research.
 
+## How to get BET — after launch only
+
+BET is not available yet. Planned access: register a Solana receiving wallet and a verified native BTC deposit request; after confirmations and threshold approval receive BET. Once a real trading pool and routing are available, verify the official mint before swapping on Meteora or Jupiter. To redeem, submit a destination-bound burn request, not a plain token burn. Proposed issuance and redemption fees are 0.30%; final fees and minimums will be published before launch.
+
+Draft wallet metadata: [metadata.json](metadata.json). Logo: [PNG](assets/bet-logo.png) and [SVG](assets/bet-logo.svg).
+
+## Post-quantum security direction
+
+We are evaluating standardized post-quantum encryption and signatures for operator communications and approvals. This does not make the underlying Bitcoin or Solana signature rules quantum-safe. Native-chain security remains a separate future research and migration requirement.
+
 ## Security before launch
 
-The current experimental Bitcoin vault uses threshold custody. A signing quorum can authorize BTC spending without a BET burn; Bitcoin-side withdrawal enforcement is **not solved**. Production reserve authentication, continuous fork-aware relay operation, on-chain settlement, fee enforcement, security review and live market integration remain release blockers.
+The current experimental Bitcoin vault uses threshold custody. A signing quorum can authorize BTC spending without a BET burn; Bitcoin-side withdrawal enforcement is **not solved**. Independent operator infrastructure, validated node reserve authentication, durable settlement operations, upgrade governance, production fee enforcement, external security review and live market integration remain V1 release blockers. Stronger Bitcoin-enforced custody is V2 research.
 
 No public funds should be accepted until these requirements are resolved and the deployment is independently reviewed.
 
