@@ -54,6 +54,10 @@ In the consolidated Bitcoin regtest / Solana localnet experiment:
 
 All amounts above are test assets, not real funds. This is not an independent security audit.
 
+## V1 migration-ready checkpoint
+
+The full V1 laboratory lifecycle subsequently passed, including on-chain redemption settlement and same-mint reserve migration. See [V1 laboratory acceptance and release gates](V1-STATUS.md). The initial architecture relies on threshold custody; Bitcoin-enforced withdrawal remains future research.
+
 ## Security before launch
 
 The current experimental Bitcoin vault uses threshold custody. A signing quorum can authorize BTC spending without a BET burn; Bitcoin-side withdrawal enforcement is **not solved**. Production reserve authentication, continuous fork-aware relay operation, on-chain settlement, fee enforcement, security review and live market integration remain release blockers.
