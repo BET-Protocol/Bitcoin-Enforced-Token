@@ -1,0 +1,81 @@
+<p align="center">
+  <img src="assets/bet-logo.svg" alt="BET project logo" width="156">
+</p>
+<h1 align="center">Bitcoin Enforced Token</h1>
+<p align="center"><strong>Bitcoin value. Solana utility. Verifiable by design.</strong></p>
+<p align="center">BET · Bitcoin–Solana monetary protocol research</p>
+
+---
+
+> **Development status: experimental, pre-mainnet.** No official mainnet BET mint, public deposits, trading pool or live fee collection exists. Do not send funds to any purported BET contract or reserve address.
+
+## The vision
+
+BET is a research project building a transferable Solana token with an explicit connection to native Bitcoin reserves. The objective is to make each issued unit correspond to one satoshi of verifiable Bitcoin backing, with direct native-BTC redemption rather than requiring an exchange to complete the monetary cycle.
+
+**Target denomination: 1 BET = 1 satoshi.** This is a reserve and redemption design target, not a guarantee of market price.
+
+## Monetary design
+
+| Property | Intended design |
+| --- | --- |
+| Symbol | BET |
+| Network | Solana SPL token |
+| Reserve asset | Native BTC |
+| Decimals | 0 |
+| Initial supply | Zero |
+| Issuance | Only against eligible, verified BTC deposits |
+| Redemption | Burn with a destination-bound receipt; native BTC payout |
+| First issuance milestone | 1 billion BET, requiring 10 BTC of backing |
+| Trading | Proposed Meteora market and Jupiter routing, subject to readiness |
+| Operating fees | Proposed 0.30% issuance and redemption; trading fees separately configured |
+
+Reserve assets are intended to remain separate from operating revenue. Trading prices may diverge from redemption value; liquidity and fee revenue are not guaranteed.
+
+## What has been demonstrated
+
+In the consolidated Bitcoin regtest / Solana localnet experiment:
+
+- Verified Bitcoin transaction inclusion and proof of work inside a Solana program.
+- Program-controlled SPL minting with duplicate deposit and invalid proof rejection.
+- Historical Bitcoin mainnet difficulty arithmetic executed on Solana localnet.
+- Persistent canonical relay account and cumulative-work storage in a bounded experimental implementation.
+- Destination-bound atomic BET burn receipts.
+- Native test-BTC payouts and separate service-fee outputs.
+
+| Test cycle | Result |
+| --- | ---: |
+| Test reserve deposited | 1,000,000 sats |
+| Experimental BET issued | 1,000,000 BET |
+| BET burned | 300,000 BET |
+| Test BTC payout | 299,100 sats |
+| Test service fees | 3,900 sats |
+| Remaining reserve / supply | 700,000 sats / 700,000 BET |
+
+All amounts above are test assets, not real funds. This is not an independent security audit.
+
+## Security before launch
+
+The current experimental Bitcoin vault uses threshold custody. A signing quorum can authorize BTC spending without a BET burn; Bitcoin-side withdrawal enforcement is **not solved**. Production reserve authentication, continuous fork-aware relay operation, on-chain settlement, fee enforcement, security review and live market integration remain release blockers.
+
+No public funds should be accepted until these requirements are resolved and the deployment is independently reviewed.
+
+## Roadmap
+
+- [x] Native Bitcoin deposit and redemption pilot
+- [x] Solana Bitcoin inclusion-proof pilot
+- [x] Historical difficulty and persistent relay experiments
+- [x] Destination-bound burn and fee-separation pilot
+- [ ] Publish reproducible source and verification instructions
+- [ ] Complete production relay and authenticated reserve accounting
+- [ ] Complete Bitcoin-side withdrawal enforcement
+- [ ] Integrate and review production monetary and fee logic
+- [ ] Publish official mint and reserve information
+- [ ] Activate trading only after launch gates pass
+
+## Official information
+
+This repository is the project information channel. The official mainnet mint and reserve addresses will be published here only after verification. There is no token sale, airdrop, deposit campaign or official trading pair at this stage.
+
+BET is an independent research project; it is not affiliated with Bitcoin Core, the Solana Foundation, Meteora or Jupiter. The logo represents the project's verification objective, not a certification or audit.
+
