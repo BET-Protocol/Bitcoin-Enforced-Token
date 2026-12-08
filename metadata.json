@@ -1,7 +1,7 @@
 {
   "name": "Bitcoin Enforced Token",
   "symbol": "BET",
-  "description": "BET is designed to represent one satoshi of native Bitcoin backing on Solana, with direct BTC redemption and a migration-ready reserve protocol. V1 relies on disclosed threshold custody. Pre-mainnet research: no official token or deposit service is live.",
+  "description": "Bitcoin Enforced Token is designed to represent one satoshi of native Bitcoin backing on Solana, with direct BTC redemption and a migration-ready reserve protocol. V1 relies on disclosed threshold custody. Verify the official mint and service status on BET Protocol's website.",
   "image": "https://bet-protocol.github.io/Bitcoin-Enforced-Token/assets/bet-logo.png",
   "external_url": "https://bet-protocol.github.io/Bitcoin-Enforced-Token/",
   "properties": {
