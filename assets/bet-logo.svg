@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+<title id="title">BET</title><desc id="desc">An amber geometric B with a teal verification mark on a midnight coin.</desc>
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#19263A"/><stop offset="1" stop-color="#080E19"/></linearGradient><linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#FFE0A0"/><stop offset=".45" stop-color="#FFB43C"/><stop offset="1" stop-color="#F58A19"/></linearGradient></defs>
+<circle cx="256" cy="256" r="248" fill="url(#bg)"/>
+<circle cx="256" cy="256" r="231" fill="none" stroke="#35445C" stroke-width="2"/>
+<path d="M104 184V130L256 42 408 130V184M104 328V382L256 470 408 382V328" fill="none" stroke="#ECA143" stroke-opacity=".62" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M166 123H277C326 123 359 149 359 193 359 219 344 238 321 250 353 263 372 287 372 320 372 369 335 395 280 395H166ZM216 174V227H271C294 227 308 218 308 200 308 184 294 174 271 174ZM216 276V344H279C305 344 320 332 320 310 320 290 305 276 279 276Z" fill="url(#gold)" fill-rule="evenodd"/>
+<path d="M166 174H138M166 227H138M166 276H138M166 344H138" stroke="#FFB43C" stroke-width="12" stroke-linecap="round"/>
+<circle cx="376" cy="351" r="60" fill="#101B2A" stroke="#101B2A" stroke-width="12"/>
+<circle cx="376" cy="351" r="48" fill="#4DE6C3"/>
+<path d="M351 351l17 17 34-36" fill="none" stroke="#0D2630" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
