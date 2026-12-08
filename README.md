@@ -75,6 +75,8 @@ No public funds should be accepted until these requirements are resolved and the
 
 ## Official information
 
+Project website: https://bet-protocol.github.io/Bitcoin-Enforced-Token/ (GitHub Pages deployment subject to activation).
+
 This repository is the project information channel. The official mainnet mint and reserve addresses will be published here only after verification. There is no token sale, airdrop, deposit campaign or official trading pair at this stage.
 
 BET is an independent research project; it is not affiliated with Bitcoin Core, the Solana Foundation, Meteora or Jupiter. The logo represents the project's verification objective, not a certification or audit.
