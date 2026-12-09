@@ -17,8 +17,9 @@ class CoordinatorStoreTest(unittest.TestCase):
                 second = store.create("deposit", "wallet", payload, "request-1")
                 self.assertEqual(first["id"], second["id"])
                 self.assertEqual(first["state"], "awaiting_deposit")
-                store.transition(first["id"], "observing", expected="awaiting_deposit")
-                store.transition(first["id"], "awaiting_approval", expected="observing")
+                evidence = {"verified": True, "source": "disposable-acceptance"}
+                store.transition(first["id"], "observing", evidence, expected="awaiting_deposit")
+                store.transition(first["id"], "awaiting_approval", evidence, expected="observing")
                 self.assertEqual(store.get(first["id"])["state"], "awaiting_approval")
                 events = store.db.execute(
                     "SELECT event FROM events WHERE operation_id=? ORDER BY id",

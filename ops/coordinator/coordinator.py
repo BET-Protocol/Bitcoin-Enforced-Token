@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 APP = "BET-V1-coordinator"
-SCHEMA = 2
+SCHEMA = 3
 TERMINAL = {"completed", "rejected", "cancelled"}
 GRAPH = {
     "registered": {"awaiting_deposit", "awaiting_burn", "rejected", "suspended"},
@@ -68,7 +68,7 @@ class Store:
         CREATE TABLE IF NOT EXISTS operations(
           id TEXT PRIMARY KEY, kind TEXT NOT NULL, state TEXT NOT NULL,
           wallet TEXT NOT NULL, destination TEXT, amount INTEGER,
-          idempotency_key TEXT NOT NULL UNIQUE, payload TEXT NOT NULL,
+          idempotency_key TEXT NOT NULL UNIQUE, payload TEXT NOT NULL, original_payload TEXT,
           chain_txid TEXT, chain_signature TEXT, attempts INTEGER NOT NULL DEFAULT 0,
           next_retry_at TEXT, last_error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
         );
@@ -79,7 +79,8 @@ class Store:
         CREATE TABLE IF NOT EXISTS outbox(
           id INTEGER PRIMARY KEY AUTOINCREMENT, operation_id TEXT, topic TEXT NOT NULL,
           body TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0,
-          available_at REAL NOT NULL, created_at TEXT NOT NULL, UNIQUE(operation_id,topic)
+          available_at REAL NOT NULL, created_at TEXT NOT NULL, locked_until REAL,
+          last_error TEXT, delivered_at TEXT
         );
         CREATE TABLE IF NOT EXISTS challenges(
           challenge TEXT PRIMARY KEY, wallet TEXT NOT NULL, expires_at REAL NOT NULL, used_at TEXT
@@ -91,14 +92,40 @@ class Store:
           component TEXT PRIMARY KEY, state TEXT NOT NULL, detail TEXT NOT NULL, observed_at TEXT NOT NULL
         );
         """)
-        self.db.execute("UPDATE schema_version SET version=2 WHERE version < 2")
+        self._migrate()
+
+    def _migrate(self) -> None:
+        with self.lock:
+            self._begin()
+            try:
+                columns = {r[1] for r in self.db.execute("PRAGMA table_info(operations)")}
+                if "original_payload" not in columns:
+                    self.db.execute("ALTER TABLE operations ADD COLUMN original_payload TEXT")
+                    self.db.execute("UPDATE operations SET original_payload=payload WHERE original_payload IS NULL")
+                columns = {r[1] for r in self.db.execute("PRAGMA table_info(outbox)")}
+                for name, definition in (("locked_until", "REAL"), ("last_error", "TEXT"), ("delivered_at", "TEXT")):
+                    if name not in columns: self.db.execute(f"ALTER TABLE outbox ADD COLUMN {name} {definition}")
+                indexes = [r for r in self.db.execute("PRAGMA index_list(outbox)") if r[2]]
+                if indexes:
+                    self.db.execute("ALTER TABLE outbox RENAME TO outbox_v2")
+                    self.db.execute("""CREATE TABLE outbox(
+                      id INTEGER PRIMARY KEY AUTOINCREMENT, operation_id TEXT, topic TEXT NOT NULL,
+                      body TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0,
+                      available_at REAL NOT NULL, created_at TEXT NOT NULL, locked_until REAL,
+                      last_error TEXT, delivered_at TEXT)""")
+                    self.db.execute("""INSERT INTO outbox(id,operation_id,topic,body,status,attempts,available_at,created_at,locked_until,last_error,delivered_at)
+                                      SELECT id,operation_id,topic,body,status,attempts,available_at,created_at,locked_until,last_error,delivered_at FROM outbox_v2""")
+                    self.db.execute("DROP TABLE outbox_v2")
+                self.db.execute("UPDATE schema_version SET version=?", (SCHEMA,)); self.db.commit()
+            except BaseException:
+                self.db.rollback(); raise
 
     def close(self) -> None: self.db.close()
     def _begin(self): self.db.execute("BEGIN IMMEDIATE")
     def _event(self, operation_id: str | None, event: str, detail: Any) -> None:
         self.db.execute("INSERT INTO events(operation_id,event,detail,at) VALUES(?,?,?,?)", (operation_id, event, canonical(detail), now()))
     def _outbox(self, operation_id: str | None, topic: str, body: Any) -> None:
-        self.db.execute("INSERT OR IGNORE INTO outbox(operation_id,topic,body,status,attempts,available_at,created_at) VALUES(?,?,?,'pending',0,?,?)", (operation_id, topic, canonical(body), time.time(), now()))
+        self.db.execute("INSERT INTO outbox(operation_id,topic,body,status,attempts,available_at,created_at) VALUES(?,?,?,'pending',0,?,?)", (operation_id, topic, canonical(body), time.time(), now()))
 
     def challenge(self, wallet: str, ttl: int = 300) -> dict[str, Any]:
         with self.lock:
@@ -141,10 +168,10 @@ class Store:
             try:
                 old = self.db.execute("SELECT * FROM operations WHERE idempotency_key=?", (idem,)).fetchone()
                 if old is not None:
-                    if old["wallet"] != wallet or old["kind"] != kind or old["payload"] != body: raise ValueError("idempotency collision")
+                    if old["wallet"] != wallet or old["kind"] != kind or (old["original_payload"] or old["payload"]) != body: raise ValueError("idempotency collision")
                     self.db.commit(); return dict(old)
                 ident, ts = secrets.token_hex(16), now(); initial = "awaiting_deposit" if kind == "deposit" else "awaiting_burn"
-                self.db.execute("INSERT INTO operations(id,kind,state,wallet,destination,amount,idempotency_key,payload,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)", (ident, kind, "registered", wallet, payload.get("destination"), payload.get("amount"), idem, body, ts, ts))
+                self.db.execute("INSERT INTO operations(id,kind,state,wallet,destination,amount,idempotency_key,payload,original_payload,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)", (ident, kind, "registered", wallet, payload.get("destination"), payload.get("amount"), idem, body, body, ts, ts))
                 self._event(ident, "registered", {"kind": kind, "prelaunch": True}); self._outbox(ident, "workflow.registered", {"operation_id": ident, "kind": kind})
                 self.db.execute("UPDATE operations SET state=?,updated_at=? WHERE id=?", (initial, now(), ident)); self._event(ident, "state_changed", {"state": initial}); self.db.commit()
                 return dict(self.db.execute("SELECT * FROM operations WHERE id=?", (ident,)).fetchone())
@@ -165,10 +192,33 @@ class Store:
                 old = row[0]
                 if expected is not None and old != expected: raise ValueError("concurrent state transition")
                 if state not in GRAPH.get(old, set()): raise ValueError(f"transition {old}->{state} not permitted")
+                if state not in ("observing", "suspended", "rejected") and (not isinstance(detail, dict) or detail.get("verified") is not True):
+                    raise ValueError("verified evidence required for financial transition")
                 err = canonical(detail) if state == "ambiguous_chain_state" else None
                 cur = self.db.execute("UPDATE operations SET state=?,updated_at=?,last_error=?,attempts=attempts+1 WHERE id=? AND state=?", (state, now(), err, ident, old))
                 if cur.rowcount != 1: raise ValueError("concurrent state transition")
                 self._event(ident, "state_changed", {"from": old, "to": state, "detail": detail}); self._outbox(ident, "workflow.state_changed", {"from": old, "to": state}); self.db.commit()
+            except BaseException: self.db.rollback(); raise
+
+    def claim_outbox(self, limit: int = 50, lease: int = 60) -> list[dict[str, Any]]:
+        with self.lock:
+            self._begin()
+            try:
+                t = time.time(); rows = self.db.execute("SELECT * FROM outbox WHERE status='pending' AND available_at<=? AND (locked_until IS NULL OR locked_until<?) ORDER BY id LIMIT ?", (t, t, limit)).fetchall()
+                for row in rows: self.db.execute("UPDATE outbox SET attempts=attempts+1,locked_until=? WHERE id=? AND status='pending'", (t + lease, row['id']))
+                self.db.commit(); return [dict(row) for row in rows]
+            except BaseException: self.db.rollback(); raise
+
+    def ack_outbox(self, ident: int) -> None:
+        with self.lock:
+            self._begin()
+            try: self.db.execute("UPDATE outbox SET status='delivered',delivered_at=?,locked_until=NULL WHERE id=? AND status='pending'", (now(), ident)); self.db.commit()
+            except BaseException: self.db.rollback(); raise
+
+    def fail_outbox(self, ident: int, error: str, delay: int = 15) -> None:
+        with self.lock:
+            self._begin()
+            try: self.db.execute("UPDATE outbox SET locked_until=NULL,last_error=?,available_at=? WHERE id=? AND status='pending'", (error[:500], time.time()+delay, ident)); self.db.commit()
             except BaseException: self.db.rollback(); raise
 
     def health(self, component: str, state: str, detail: Any) -> None:
@@ -209,9 +259,11 @@ class Worker:
                 if row is None or row[0] != expected: raise ValueError("stale operation")
                 body = json.loads(row[1]); body["plan"] = plan
                 if state not in GRAPH[expected]: raise ValueError("invalid plan transition")
+                evidence = {"verified": True, "source": "strict-observer", "plan_sha256": digest(canonical(plan))}
+                body["plan_evidence"] = evidence
                 cur = self.store.db.execute("UPDATE operations SET state=?,payload=?,updated_at=? WHERE id=? AND state=?", (state, canonical(body), now(), ident, expected))
                 if cur.rowcount != 1: raise ValueError("concurrent plan transition")
-                self.store._event(ident, "plan_attached", {"action": plan.get("action"), "state": state}); self.store._outbox(ident, "workflow.plan_ready", {"operation_id": ident, "action": plan.get("action")}); self.store.db.commit()
+                self.store._event(ident, "plan_attached", {"action": plan.get("action"), "state": state, "evidence": evidence}); self.store._outbox(ident, "workflow.plan_ready", {"operation_id": ident, "action": plan.get("action"), "evidence": evidence}); self.store.db.commit()
             except BaseException: self.store.db.rollback(); raise
 
     def process_chain_workflows(self, observer) -> None:
@@ -222,7 +274,7 @@ class Worker:
             if row["kind"] != "deposit": continue
             payload = json.loads(row["payload"]); built = build_request(observer.d, observer.c, row["wallet"], payload["token_account"], int(payload["amount"]), int(payload.get("vout", 0))); requests.append(built); request_rows[built["request_id"]] = row
             if row["state"] == "awaiting_deposit":
-                try: self.store.transition(row["id"], "observing", {"worker": "deposit-processor"}, expected="awaiting_deposit")
+                try: self.store.transition(row["id"], "observing", {"verified": True, "worker": "deposit-processor", "source": "strict-observer"}, expected="awaiting_deposit")
                 except ValueError: pass
         if requests:
             result = discover(observer, requests)
@@ -235,13 +287,15 @@ class Worker:
         for row in rows:
             if row["kind"] != "redeem": continue
             if row["state"] == "awaiting_burn":
-                try: self.store.transition(row["id"], "observing", {"worker": "redemption-processor"}, expected="awaiting_burn")
+                try: self.store.transition(row["id"], "observing", {"verified": True, "worker": "redemption-processor", "source": "strict-observer"}, expected="awaiting_burn")
                 except ValueError: pass
             payload = json.loads(row["payload"])
             destination = bytes.fromhex(payload["destination_script"]) if isinstance(payload.get("destination_script"), str) else None
-            matches = [r for r in pending if r.gross == int(payload["amount"]) and (destination is None or r.destination == destination)]
+            expected = {"holder": payload.get("holder", row["wallet"]), "mint": payload.get("mint"), "receipt_pda": payload.get("receipt_pda"), "nonce": payload.get("nonce"), "epoch": payload.get("epoch"), "burn_txid": payload.get("burn_txid")}
+            matches = [r for r in pending if r.gross == int(payload["amount"]) and (destination is None or r.destination == destination)
+                       and all(v is None or str(getattr(r, k, "")) == str(v) for k, v in (("holder", expected["holder"]), ("mint", expected["mint"]), ("key", expected["receipt_pda"]), ("nonce", expected["nonce"]), ("epoch", expected["epoch"]), ("txid", expected["burn_txid"]))) ]
             if len(matches) == 1 and row["state"] == "observing":
-                plan = {"action": "burn_observed", "receipt": matches[0].key, "gross": matches[0].gross, "service_fee": matches[0].service_fee}
+                plan = {"action": "burn_observed", "receipt": matches[0].key, "gross": matches[0].gross, "service_fee": matches[0].service_fee, "holder": expected["holder"], "mint": expected["mint"], "nonce": expected["nonce"], "epoch": expected["epoch"], "burn_txid": expected["burn_txid"]}
                 self._attach_plan(row["id"], "awaiting_approval", plan, "observing")
 
     def tick(self) -> None:
@@ -249,7 +303,15 @@ class Worker:
         self.store.health("deposit-processor", "blocked", {"reason": "chain execution and independent approval gate"})
         self.store.health("redemption-processor", "blocked", {"reason": "threshold signers and broadcast authorization gate"})
         self.store.health("operator-transport", "blocked", {"reason": "independent enrollment not complete"})
-        self.store.health("outbox-reconciler", "ok", {"mode": "durable_recording_only"})
+        delivered = 0
+        for item in self.store.claim_outbox():
+            try:
+                target = self.root / "outbox" / "delivered"; target.mkdir(mode=0o700, parents=True, exist_ok=True)
+                tmp = target / (str(item["id"]) + ".tmp"); final = target / (str(item["id"]) + ".json")
+                tmp.write_text(canonical(item)); os.chmod(tmp, 0o600); os.replace(tmp, final); self.store.ack_outbox(item["id"]); delivered += 1
+            except Exception as exc:
+                self.store.fail_outbox(item["id"], type(exc).__name__)
+        self.store.health("outbox-reconciler", "ok", {"delivered": delivered, "mode": "durable_claim_ack_retry"})
         if obs.get("state") == "ok" and obs.get("observer") is not None:
             try: self.process_chain_workflows(obs["observer"])
             except Exception as exc: self.store.health("workflow-planner", "error", {"type": type(exc).__name__})

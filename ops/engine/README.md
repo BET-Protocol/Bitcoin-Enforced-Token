@@ -13,3 +13,8 @@ reconstruct their own Observer state before any external signature is accepted.
 `governance.py` provides the offline approval, threshold and revocation
 verifier. It cannot authorize financial activation: verified results retain
 `financial_activation: false` and `mainnet_authorized: false`.
+
+The coordinator implementation is single-sourced under `ops/coordinator/`;
+`ops/engine/coordinator.py` is only a compatibility shim. The integrated
+laboratory runner and its evidence are documented in
+[`PRODUCTION-LAB-ACCEPTANCE.md`](../../PRODUCTION-LAB-ACCEPTANCE.md).

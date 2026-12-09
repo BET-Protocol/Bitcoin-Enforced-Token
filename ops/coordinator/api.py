@@ -73,10 +73,14 @@ class Handler(BaseHTTPRequestHandler):
                 x = self.body(); amount = x.get("amount"); idem = self.headers.get("Idempotency-Key")
                 if type(amount) is not int or amount <= 0 or not isinstance(idem, str): raise ValueError("amount and idempotency key required")
                 if self.path == "/v1/deposits":
-                    if not isinstance(x.get("token_account"), str): raise ValueError("token_account required")
+                    if not isinstance(x.get("token_account"), str) or not isinstance(x.get("mint"), str) or not isinstance(x.get("epoch"), int): raise ValueError("token_account, official mint and custody epoch required")
                 else:
                     script = x.get("destination_script")
                     if not isinstance(script, str) or not re.fullmatch(r"00(?:14[0-9a-fA-F]{40}|20[0-9a-fA-F]{64})", script): raise ValueError("destination_script required")
+                    required = ("mint", "receipt_pda", "nonce", "epoch", "burn_txid")
+                    if any(not isinstance(x.get(k), (str, int)) for k in required): raise ValueError("exact receipt, nonce, epoch and finalized burn identity required")
+                    if not re.fullmatch(r"[0-9a-fA-F]{64}", str(x["burn_txid"])) or not re.fullmatch(r"[0-9a-fA-F]{64}", str(x["nonce"])): raise ValueError("invalid finalized transaction identity")
+                    if not re.fullmatch(r"[1-9A-HJ-NP-Za-km-z]{32,64}", str(x["receipt_pda"])): raise ValueError("invalid receipt PDA")
                 row = self.server.store.create("deposit" if self.path.endswith("deposits") else "redeem", wallet, x, idem)
                 self.send_json(202, {"request_id": row["id"], "state": row["state"]}); return
             self.send_json(404, {"error": "not_found"})
