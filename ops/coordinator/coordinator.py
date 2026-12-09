@@ -283,7 +283,7 @@ class Store:
 
 class Worker:
     """Durable worker stages. Observer planning is enabled only by private config."""
-    def __init__(self, root: Path, store: Store): self.root, self.store, self.config = root, store, Path(os.environ.get("BET_WORKER_CONFIG", str(root / "worker-config.json")))
+    def __init__(self, root: Path, store: Store, verifier=None): self.root, self.store, self.config, self.verifier = root, store, Path(os.environ.get("BET_WORKER_CONFIG", str(root / "worker-config.json"))), verifier
 
     EVENTS = {
         "deposit_observed": "observing", "deposit_approval_ready": "awaiting_approval",
@@ -302,6 +302,8 @@ class Worker:
         evidence = json.loads(command["evidence"])
         evidence["command_id"] = command["id"]
         validate_event_evidence(command["event"], evidence)
+        if self.verifier is not None: self.verifier(command["event"], evidence)
+        elif self.config.exists(): self.verify_chain_evidence(command["event"], evidence)
         with self.store.lock:
             self.store._begin()
             try:
@@ -330,9 +332,35 @@ class Worker:
                 applied += 1
             except Exception as exc:
                 with self.store.lock:
-                    self.store._begin(); self.store.db.execute("UPDATE commands SET status='failed',last_error=?,locked_until=NULL WHERE id=? AND status='pending'", (type(exc).__name__, row['id'])); self.store.db.commit()
+                    self.store._begin(); self.store.db.execute("UPDATE commands SET status='failed',last_error=?,locked_until=NULL WHERE id=? AND status='pending'", ((type(exc).__name__+': '+str(exc))[:500], row['id'])); self.store.db.commit()
                 self.store.health("workflow-executor", "error", {"command_id": row['id'], "error": type(exc).__name__})
         return applied
+
+    def verify_chain_evidence(self, event: str, evidence: dict[str, Any]) -> None:
+        """Reconstruct identities from the configured strict observer.
+
+        The caller may not turn this off in production: a configured observer
+        is required before financial commands can be applied. The lab passes a
+        disposable verifier backed by the same Observer implementation.
+        """
+        observed = self.build_observer()
+        if isinstance(observed, dict): raise ValueError("validated observer unavailable")
+        try:
+            if event in ("deposit_observed", "deposit_approval_ready"):
+                observed.tx(evidence["deposit_txid"])
+            elif event == "payout_broadcast":
+                tx = observed.b("getrawtransaction", evidence["txid"], True)
+                if tx.get("txid") != evidence["txid"]: raise ValueError("broadcast transaction identity mismatch")
+            elif event in ("btc_finalized", "settlement_ready", "redemption_completed"):
+                observed.tx(evidence["txid"])
+            elif event in ("issuance_authorized", "issuance_submitted", "issuance_finalized"):
+                status = observed.sol("getSignatureStatuses", [evidence["signature"]], {"searchTransactionHistory": True})["value"][0]
+                if not status or status.get("err") is not None or status.get("confirmationStatus") != "finalized": raise ValueError("Solana signature is not finalized")
+            if event not in ("payout_broadcast", "btc_finalized", "settlement_ready"):
+                report = observed.inspect()
+                if report.get("action") == "INCIDENT_REVIEW" and event != "incident_suspended": raise ValueError("reserve incident blocks financial command")
+        finally:
+            observed.finish()
 
     def build_observer(self):
         if not self.config.exists(): return {"state": "blocked", "reason": "private observer configuration absent"}

@@ -150,6 +150,18 @@ def main():
         cookie=bt/'regtest/.cookie'
         def observer():
             return Observer(settings,RPC(f'http://127.0.0.1:{p}','btc',cookie),RPC(f'http://127.0.0.1:{p+1}','sol')).start()
+        def lab_verify(event,evidence):
+            o=observer()
+            try:
+                if event in ('deposit_observed','deposit_approval_ready'): o.tx(evidence['deposit_txid'])
+                elif event=='payout_broadcast': require(o.b('getrawtransaction',evidence['txid'],True).get('txid')==evidence['txid'],'Bitcoin broadcast identity')
+                elif event in ('btc_finalized','settlement_ready','redemption_completed'): o.tx(evidence['txid'])
+                elif event in ('issuance_authorized','issuance_submitted','issuance_finalized'):
+                    s=o.sol('getSignatureStatuses',[evidence['signature']],{'searchTransactionHistory':True})['value'][0]
+                    require(s and s.get('err') is None and s.get('confirmationStatus')=='finalized','Solana evidence not finalized')
+                if event not in ('payout_broadcast','btc_finalized','settlement_ready'): require(o.inspect()['action']!='INCIDENT_REVIEW' or event=='incident_suspended','reserve incident evidence')
+            finally:o.finish()
+        worker.verifier=lab_verify
         def snapshot():
             o=observer();st=o.inspect();o.finish();return st
         def wait_index():
@@ -224,7 +236,7 @@ def main():
         validate_share(rpc,original,part,[{opkey} if x==ospk else set() for x in roles]);shares.append(part)
         require(not rpc('finalizepsbt',rpc('combinepsbt',[shares[0],shares[2]]))['complete'],'one vault signer accepted')
         require(not rpc('finalizepsbt',rpc('combinepsbt',shares[:2]))['complete'],'operating signature missing accepted')
-        raw=finalize(rpc,original,shares,plan);require(parse_tx(raw).txid[::-1].hex()==plan['txid'],'signed payout changed');cevent(rop['id'],'payout_broadcast',{'source':'native-psbt-threshold-finalization','txid':plan['txid'],'proposal_sha256':hashlib.sha256(original.encode()).hexdigest()});tid=rpc('sendrawtransaction',raw.hex());require(tid==plan['txid'],'broadcast payout mismatch');cevent(rop['id'],'btc_finalized',{'source':'bitcoin-node-broadcast','txid':tid});rpc('generatetoaddress',6,miner);wait_index()
+        raw=finalize(rpc,original,shares,plan);require(parse_tx(raw).txid[::-1].hex()==plan['txid'],'signed payout changed');tid=rpc('sendrawtransaction',raw.hex());require(tid==plan['txid'],'broadcast payout mismatch');cevent(rop['id'],'payout_broadcast',{'source':'native-psbt-threshold-finalization','txid':plan['txid'],'proposal_sha256':hashlib.sha256(original.encode()).hexdigest()});rpc('generatetoaddress',6,miner);wait_index();cevent(rop['id'],'btc_finalized',{'source':'bitcoin-node-broadcast','txid':tid})
         for k in range(2):
             j=Journal(lab/f'operator-{k}.db');recovery=inspect_intents(observer(),j);j.close();require(recovery[0]['state']=='CONFIRMED_AWAITING_SETTLEMENT','confirmed recovery')
         cevent(rop['id'],'settlement_ready',{'source':'bitcoin-finality','txid':tid});sig=approve('settle',lambda o:o.settlement_plan(tid));st=snapshot();require(st['supply']==st['recorded_reserve']==st['observed_mature_reserve']==700000 and st['pending']==0 and total(tspk)==3900,'post-settlement state');cevent(rop['id'],'redemption_completed',{'source':'finalized-solana-settlement','signature':sig,'txid':tid});report('PASS_OPS_DETACHED_SETTLEMENT',signature=sig,treasury_sats=3900,coordinator_operation=rop['id'],psbt_native_detached_signing=True,**st)
