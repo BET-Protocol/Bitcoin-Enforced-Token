@@ -128,3 +128,24 @@ acknowledgment commit atomically. Disposable same-host roles are not
 independent production custody; public wallet/API deployment, live production
 operator custody, mainnet deployment, Meteora and Jupiter activation remain
 gated.
+
+## Strict 0.13 SOL controller-size checkpoint — 2026-12-09T15:45:08Z
+
+The accepted controller baseline was reverified without changing the accepted
+binary or production state: `98,792` bytes and SHA-256
+`906b5b0f2c1145afecff8c94172e3c58675fc6d06dbcf87a07a52b1334d00a37`. A
+finalized RPC check recorded payer balance `0.136765334 SOL`. Live rent for
+the accepted ProgramData account is `0.502742200 SOL`; permanent program plus
+config rent is `0.506323600 SOL`, already above the fixed `0.13 SOL` limit.
+
+Disposable research builds were performed outside the accepted tree. The best
+source-equivalent build-profile candidate was `92,144` bytes
+(`db0750314af2675db3d2f72b85705258721a7681186ee26aeb024b406aee0eea`), with
+permanent program plus config rent `0.472551760 SOL`. The existing 46 Python
+tests and 11 Node wire tests passed; no candidate was deployed. LTO was rejected
+by the pinned dependency graph. Full details are in
+`/home/deploy/BET/production-v1/reports/sol_013_program_size_investigation_20261209T154508Z.md`.
+
+Decision: **NO SAFE DEPLOYMENT CANDIDATE WITHIN 0.13 SOL**. The accepted
+artifact remains authoritative; no candidate was copied over, committed, or
+published. No mainnet action or SOL expenditure occurred.
