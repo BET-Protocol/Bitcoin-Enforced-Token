@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "ops" / "coordinator"))
-from coordinator import Store  # noqa: E402
+from coordinator import Store, Worker  # noqa: E402
 
 
 class CoordinatorStoreTest(unittest.TestCase):
@@ -27,6 +27,22 @@ class CoordinatorStoreTest(unittest.TestCase):
                 ).fetchall()
                 self.assertEqual([row[0] for row in events], ["registered", "state_changed", "state_changed", "state_changed"])
                 self.assertFalse(store.snapshot()["financial_services_enabled"])
+            finally:
+                store.close()
+
+    def test_durable_worker_command_execution_and_replay_safety(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            store = Store(root / "state" / "coordinator.db")
+            try:
+                row = store.create("deposit", "wallet", {"amount": 1000, "token_account": "ata"}, "worker-1")
+                store.enqueue(row["id"], "deposit_observed", {"verified": True, "source": "validated-observer", "deposit_txid": "a" * 64})
+                worker = Worker(root, store)
+                self.assertEqual(worker.process_commands(), 1)
+                self.assertEqual(store.get(row["id"])["state"], "observing")
+                self.assertEqual(worker.process_commands(), 0)
+                command = store.db.execute("SELECT status,attempts FROM commands").fetchone()
+                self.assertEqual(tuple(command), ("applied", 1))
             finally:
                 store.close()
 

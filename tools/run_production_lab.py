@@ -17,13 +17,14 @@ from settlement_binding import marker
 from journal import Journal
 from ops.rpc import RPC
 from ops.observer import Settings,Observer
-from ops.workflow import Requests,request,discover,payout_plan,same_proposal
+from ops.workflow import Requests,request,discover,payout_plan,same_proposal,domain_id
 from ops.approval import build
 from ops.psbt import prepare
 from ops.recovery import inspect_intents
 from ops.psbt_finalize import validate_share,finalize
+from ops.lab_encrypted import LabTransport
 sys.path.insert(0,'/usr/local/lib/bet-coordinator')
-from coordinator import Store
+from coordinator import Store,Worker
 
 def report(tag,**kw):print(tag,json.dumps(kw,sort_keys=True),flush=True)
 def ports():
@@ -64,8 +65,10 @@ def main():
     require(int(next(x.split()[1] for x in Path('/proc/meminfo').read_text().splitlines() if x.startswith('MemAvailable:')))>=4*1024*1024,'memory guard <4 GiB')
     binary=base/'BET-V1-candidate/build/candidate/bet_gate.so';require(binary.is_file(),'candidate binary missing');digest=hashlib.sha256(binary.read_bytes()).hexdigest();require(digest=='906b5b0f2c1145afecff8c94172e3c58675fc6d06dbcf87a07a52b1334d00a37' and binary.stat().st_size==98792,'wrong normal-delay binary')
     program=b58(hashlib.sha256(b'BET-V1-regtest-localnet-only').digest());os.umask(0o077);parent=base/'lab-runs';parent.mkdir(exist_ok=True);lab=Path(tempfile.mkdtemp(prefix='bet-ops-',dir=parent));print('LAB_PATH',lab,flush=True)
-    coordinator=Store(lab/'coordinator.db')
-    def ctransition(ident,state,evidence,expected): coordinator.transition(ident,state,{'verified':True,**evidence},expected=expected)
+    coordinator=Store(lab/'coordinator.db'); worker=Worker(lab,coordinator)
+    def cevent(ident,event,evidence):
+        coordinator.enqueue(ident,event,{'verified':True,**evidence})
+        require(worker.process_commands()==1,'coordinator command not applied')
     bt=lab/'btc';bt.mkdir();state=lab/'solana-private.json';arg=lab/'instruction.json';p=ports();procs=[];logs=[]
     opts=['-regtest',f'-datadir={bt}',f'-rpcport={p}']
     def start(cmd,name):
@@ -140,7 +143,7 @@ def main():
         ident=node('prepare');bk=node('btc-keys');temp=json.loads(state.read_text());authority=temp['payer']['pub'];b=start(['bitcoind',*opts,'-server=1','-listen=0','-connect=0','-dnsseed=0','-discover=0','-rpcbind=127.0.0.1','-rpcallowip=127.0.0.1','-dbcache=64','-maxmempool=32','-txindex=1','-printtoconsole=1'],'bitcoin.log');wait(b,lambda:rpc('getblockchaininfo')['chain']=='regtest','Bitcoin');require(rpc('getblockcount')==0,'not fresh regtest');rpc('createwallet','betlab');miner,_=address('miner');rpc('generatetoaddress',101,miner)
         v,spk=vault(bk);treasury,tspk=address('treasury');operating,ospk=address('operating');destination,dspk=address('recipient');btcgen=rpc('getblockhash',0)
         q=start(['solana-test-validator','--ledger',str(lab/'ledger'),'--rpc-port',str(p+1),'--faucet-port',str(p+3),'--gossip-port',str(p+4),'--dynamic-port-range',f'{p+5}-{p+63}','--bind-address','127.0.0.1','--upgradeable-program',program,str(binary),authority],'solana.log');wait(q,health,'Solana')
-        st=node('init',dict(btc_genesis=btcgen,vault=spk.hex(),treasury=tspk.hex(),operating=ospk.hex()));d=Domain(btcgen,st['genesis'],program,ident['mint'],digest);report('PASS_OPS_LAB_INITIALIZATION',**st)
+        st=node('init',dict(btc_genesis=btcgen,vault=spk.hex(),treasury=tspk.hex(),operating=ospk.hex()));d=Domain(btcgen,st['genesis'],program,ident['mint'],digest);transport=LabTransport(lab/'encrypted',domain_id(d),['coordinator','attestor0','attestor1','payer']);report('PASS_OPS_LAB_INITIALIZATION',**st)
         # RPC clients are separate instances; all nodes and keys are still on one lab host.
         settings=Settings(d,98792,authority,'regtest',1,())
         sol=RPC(f'http://127.0.0.1:{p+1}','sol')
@@ -172,7 +175,12 @@ def main():
             require(all(same_proposal(plans[0],x) for x in plans) and all(x==bundles[0] for x in bundles),'attestor plans differ')
             bundle=bundles[0];bfile=lab/'approval.json';sfile=lab/'detached.json';bfile.write_text(json.dumps(bundle));sigs={}
             for signer in bundle['required_signers']:
-                sigs.update(json.loads(subprocess.check_output(['node',str(ROOT/'tools/lab_detached.mjs'),str(state),str(bfile),signer],text=True,timeout=30)))
+                role='payer' if signer==payer else 'attestor'+str(keys.index(signer))
+                def sign_checked(received):
+                    require(received==bundle,'encrypted proposal differs from rebuilt proposal')
+                    return json.loads(subprocess.check_output(['node',str(ROOT/'tools/lab_detached.mjs'),str(state),str(bfile),signer],text=True,timeout=30))
+                share=transport.exchange('coordinator',role,'sol-proposal',bundle['message_sha256'],bundle,sign_checked)
+                require(set(share)=={signer},'encrypted signer response identity mismatch');sigs.update(share)
             sfile.write_text(json.dumps(sigs));raw=json.loads(subprocess.check_output(['node',str(ROOT/'ops/assemble.mjs'),str(bfile),str(sfile)],text=True,timeout=30))['transaction_base64']
             sig=chain_write('sendTransaction',raw,{'encoding':'base64','preflightCommitment':'finalized'})
             for _ in range(240):
@@ -187,20 +195,20 @@ def main():
             cop=coordinator.create('deposit',holder,{'amount':gross,'token_account':account,'vout':0,'mint':ident['mint']},'lab-'+r['request_id'])
             tid=fund_test([{v['address']:btcstr(gross)},{'data':r['marker'][4:]},{treasury:btcstr(r['fee'])}],gross+r['fee']);rpc('generatetoaddress',6,miner);wait_index()
             o=observer();q=Requests(lab/'requests.db');found=discover(o,q.rows());q.close();o.finish();require(any(x['point']==[tid,0] and x['request_id']==r['request_id'] for x in found['candidates']),'registered deposit not found')
-            ctransition(cop['id'],'observing',{'source':'strict-observer','deposit_txid':tid},'awaiting_deposit')
-            ctransition(cop['id'],'awaiting_approval',{'source':'strict-observer','deposit_txid':tid,'request_id':r['request_id']},'observing')
+            cevent(cop['id'],'deposit_observed',{'source':'strict-observer','deposit_txid':tid})
+            cevent(cop['id'],'deposit_approval_ready',{'source':'strict-observer','deposit_txid':tid,'request_id':r['request_id']})
             def rebuild(o):return o.issue_plan((tid,0),holder,account)
-            sig=approve('issue',rebuild);ctransition(cop['id'],'issuing',{'source':'finalized-attestor-approval','signature':sig},'awaiting_approval');st=snapshot();o=observer();require(o.account(o.deposit_pda((tid,0))) is not None,'missing permanent deposit receipt');o.finish();ctransition(cop['id'],'awaiting_chain',{'source':'finalized-solana-observation','signature':sig},'issuing');ctransition(cop['id'],'issued',{'source':'deposit-receipt-and-supply-reconciliation','signature':sig},'awaiting_chain');ctransition(cop['id'],'completed',{'source':'finalized-issuance'},'issued');report('PASS_OPS_DISCOVERY_DETACHED_ISSUE',gross=gross,signature=sig,coordinator_operation=cop['id'],**st);return tid
+            sig=approve('issue',rebuild);cevent(cop['id'],'issuance_authorized',{'source':'finalized-attestor-approval','signature':sig});st=snapshot();o=observer();require(o.account(o.deposit_pda((tid,0))) is not None,'missing permanent deposit receipt');o.finish();cevent(cop['id'],'issuance_submitted',{'source':'finalized-solana-observation','signature':sig});cevent(cop['id'],'issuance_finalized',{'source':'deposit-receipt-and-supply-reconciliation','signature':sig});cevent(cop['id'],'deposit_completed',{'source':'finalized-issuance'});report('PASS_OPS_DISCOVERY_DETACHED_ISSUE',gross=gross,signature=sig,coordinator_operation=cop['id'],**st);return tid
         first=registered_deposit(1000000);require(snapshot()['supply']==1000000,'issuance supply')
-        nonce=hashlib.sha256(b'BET operations lab redemption'+pub(holder)).hexdigest();rop=coordinator.create('redeem',holder,{'amount':300000,'destination_script':dspk.hex(),'holder':holder,'mint':ident['mint'],'nonce':nonce},'lab-redemption-'+nonce);burned=node('burn',dict(nonce=nonce,gross=300000,destination=dspk.hex()));require(burned['pending']==300000,'burn receipt');ctransition(rop['id'],'observing',{'source':'finalized-solana-burn','nonce':nonce},'awaiting_burn');ctransition(rop['id'],'awaiting_approval',{'source':'finalized-receipt-observation','nonce':nonce},'observing')
+        nonce=hashlib.sha256(b'BET operations lab redemption'+pub(holder)).hexdigest();rop=coordinator.create('redeem',holder,{'amount':300000,'destination_script':dspk.hex(),'holder':holder,'mint':ident['mint'],'nonce':nonce},'lab-redemption-'+nonce);burned=node('burn',dict(nonce=nonce,gross=300000,destination=dspk.hex()));require(burned['pending']==300000,'burn receipt');cevent(rop['id'],'redemption_observed',{'source':'finalized-solana-burn','nonce':nonce});cevent(rop['id'],'redemption_approval_ready',{'source':'finalized-receipt-observation','nonce':nonce})
         op=fund_test([{operating:btcstr(2000)}],2000);rpc('generatetoaddress',6,miner);wait_index()
         # Separate local journal files, reopened for recovery. No production key service.
-        plans=[];psbts=[];vault_descriptor='wsh(multi(2,'+','.join(k['pub'] for k in bk)+'))';op_descriptor='wpkh('+rpc('getaddressinfo',operating,wallet=True)['pubkey']+')';ctransition(rop['id'],'payout_prepared',{'source':'independent-observer-payout-plan'},'awaiting_approval')
+        plans=[];psbts=[];vault_descriptor='wsh(multi(2,'+','.join(k['pub'] for k in bk)+'))';op_descriptor='wpkh('+rpc('getaddressinfo',operating,wallet=True)['pubkey']+')';cevent(rop['id'],'payout_prepared',{'source':'independent-observer-payout-plan'})
         descriptors=[rpc('getdescriptorinfo',x)['descriptor'] for x in (vault_descriptor,op_descriptor)]
         for k in range(2):
             o=observer();j=Journal(lab/f'operator-{k}.db');plan=payout_plan(o,2000,journal=j);j.close();psbt=prepare(o,plan,descriptors);plans.append(plan);psbts.append(psbt)
             j=Journal(lab/f'operator-{k}.db');o=observer();recovery=inspect_intents(o,j);j.close();require(len(recovery)==1 and recovery[0]['state']=='UNKNOWN_NEVER_REPLACE_AUTOMATICALLY','unknown payout recovery')
-        require(same_proposal(plans[0],plans[1]) and psbts[0]['psbt']==psbts[1]['psbt'],'payout disagreement');plan=plans[0];ctransition(rop['id'],'awaiting_signatures',{'source':'two-independent-proposal-reconciliation','proposal_sha256':hashlib.sha256(psbts[0]['psbt'].encode()).hexdigest()},'payout_prepared');report('PASS_OPS_PSBT_AND_RESTART_LOCK',txid=plan['txid'],miner_fee=plan['miner_fee_sats'])
+        require(same_proposal(plans[0],plans[1]) and psbts[0]['psbt']==psbts[1]['psbt'],'payout disagreement');plan=plans[0];cevent(rop['id'],'payout_authorized',{'source':'two-independent-proposal-reconciliation','proposal_sha256':hashlib.sha256(psbts[0]['psbt'].encode()).hexdigest()});report('PASS_OPS_PSBT_AND_RESTART_LOCK',txid=plan['txid'],miner_fee=plan['miner_fee_sats'])
         # Native PSBT shares: two disposable vault roles plus the operating
         # wallet each sign a separately validated copy. Secrets remain in the
         # disposable regtest wallet and are never used by production services.
@@ -216,17 +224,17 @@ def main():
         validate_share(rpc,original,part,[{opkey} if x==ospk else set() for x in roles]);shares.append(part)
         require(not rpc('finalizepsbt',rpc('combinepsbt',[shares[0],shares[2]]))['complete'],'one vault signer accepted')
         require(not rpc('finalizepsbt',rpc('combinepsbt',shares[:2]))['complete'],'operating signature missing accepted')
-        raw=finalize(rpc,original,shares,plan);require(parse_tx(raw).txid[::-1].hex()==plan['txid'],'signed payout changed');ctransition(rop['id'],'broadcasting',{'source':'native-psbt-threshold-finalization','txid':plan['txid'],'proposal_sha256':hashlib.sha256(original.encode()).hexdigest()},'awaiting_signatures');tid=rpc('sendrawtransaction',raw.hex());require(tid==plan['txid'],'broadcast payout mismatch');ctransition(rop['id'],'awaiting_btc_finality',{'source':'bitcoin-node-broadcast','txid':tid},'broadcasting');rpc('generatetoaddress',6,miner);wait_index()
+        raw=finalize(rpc,original,shares,plan);require(parse_tx(raw).txid[::-1].hex()==plan['txid'],'signed payout changed');cevent(rop['id'],'payout_broadcast',{'source':'native-psbt-threshold-finalization','txid':plan['txid'],'proposal_sha256':hashlib.sha256(original.encode()).hexdigest()});tid=rpc('sendrawtransaction',raw.hex());require(tid==plan['txid'],'broadcast payout mismatch');cevent(rop['id'],'btc_finalized',{'source':'bitcoin-node-broadcast','txid':tid});rpc('generatetoaddress',6,miner);wait_index()
         for k in range(2):
             j=Journal(lab/f'operator-{k}.db');recovery=inspect_intents(observer(),j);j.close();require(recovery[0]['state']=='CONFIRMED_AWAITING_SETTLEMENT','confirmed recovery')
-        ctransition(rop['id'],'awaiting_solana_settlement',{'source':'bitcoin-finality','txid':tid},'awaiting_btc_finality');sig=approve('settle',lambda o:o.settlement_plan(tid));st=snapshot();require(st['supply']==st['recorded_reserve']==st['observed_mature_reserve']==700000 and st['pending']==0 and total(tspk)==3900,'post-settlement state');ctransition(rop['id'],'completed',{'source':'finalized-solana-settlement','signature':sig,'txid':tid},'awaiting_solana_settlement');report('PASS_OPS_DETACHED_SETTLEMENT',signature=sig,treasury_sats=3900,coordinator_operation=rop['id'],psbt_native_detached_signing=True,**st)
+        cevent(rop['id'],'settlement_ready',{'source':'bitcoin-finality','txid':tid});sig=approve('settle',lambda o:o.settlement_plan(tid));st=snapshot();require(st['supply']==st['recorded_reserve']==st['observed_mature_reserve']==700000 and st['pending']==0 and total(tspk)==3900,'post-settlement state');cevent(rop['id'],'redemption_completed',{'source':'finalized-solana-settlement','signature':sig,'txid':tid});report('PASS_OPS_DETACHED_SETTLEMENT',signature=sig,treasury_sats=3900,coordinator_operation=rop['id'],psbt_native_detached_signing=True,**st)
         for k in range(2):
             j=Journal(lab/f'operator-{k}.db');recovery=inspect_intents(observer(),j);j.close();require(recovery[0]['state']=='SETTLED','settled recovery')
         last=registered_deposit(200000);require(snapshot()['supply']==900000,'second issuance');replacement_branch(rpc,miner,last,report);wait_index();st=snapshot();require(st['action']=='INCIDENT_REVIEW' and st['coverage_shortfall']==200000,'reorg detection');
         def pause(o):
             st=o.inspect();require(st['action']=='INCIDENT_REVIEW','no incident');return {'action':'pause','revision':o.c.revision}
         sig=approve('pause',pause);st=snapshot();require(st['mode']==0 and st['coverage_shortfall']==200000,'pause failed');report('PASS_OPS_REORG_OBSERVED_AND_PAUSED',signature=sig,**st)
-        report('COMPLETE_OPS_LOCAL_LIFECYCLE',normal_delay_binary=True,mainnet=False,independent_operators=False,psbt_proposal_tested=True,psbt_native_detached_signing=True,pqc_live_integration=False,coordinator_integrated=True,**st)
+        report('COMPLETE_OPS_LOCAL_LIFECYCLE',normal_delay_binary=True,mainnet=False,independent_operators=False,psbt_proposal_tested=True,psbt_native_detached_signing=True,pqc_operator_exchange_tested=True,pqc_live_integration=False,coordinator_integrated=True,**st)
     finally:
         coordinator.close()
         for q in reversed(procs):

@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 APP = "BET-V1-coordinator"
-SCHEMA = 3
+SCHEMA = 4
 TERMINAL = {"completed", "rejected", "cancelled"}
 GRAPH = {
     "registered": {"awaiting_deposit", "awaiting_burn", "rejected", "suspended"},
@@ -90,6 +90,12 @@ class Store:
         );
         CREATE TABLE IF NOT EXISTS health(
           component TEXT PRIMARY KEY, state TEXT NOT NULL, detail TEXT NOT NULL, observed_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS commands(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, operation_id TEXT NOT NULL,
+          event TEXT NOT NULL, evidence TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
+          attempts INTEGER NOT NULL DEFAULT 0, available_at REAL NOT NULL,
+          locked_until REAL, last_error TEXT, created_at TEXT NOT NULL, applied_at TEXT
         );
         """)
         self._migrate()
@@ -183,6 +189,22 @@ class Store:
             if row is None or (wallet is not None and row["wallet"] != wallet): return None
             return dict(row)
 
+    def enqueue(self, ident: str, event: str, evidence: dict[str, Any]) -> int:
+        if not isinstance(event, str) or not event or not isinstance(evidence, dict): raise ValueError("invalid workflow command")
+        if evidence.get("verified") is not True or not isinstance(evidence.get("source"), str): raise ValueError("verified source evidence required")
+        with self.lock:
+            self._begin()
+            try:
+                row = self.db.execute("SELECT id,state FROM operations WHERE id=?", (ident,)).fetchone()
+                if row is None: raise ValueError("unknown operation")
+                self.db.execute("INSERT INTO commands(operation_id,event,evidence,available_at,created_at) VALUES(?,?,?,?,?)", (ident, event, canonical(evidence), time.time(), now()))
+                command = self.db.execute("SELECT last_insert_rowid()").fetchone()[0]
+                self._event(ident, "command_queued", {"command_id": command, "event": event, "source": evidence["source"]})
+                self._outbox(ident, "workflow.command_queued", {"command_id": command, "event": event})
+                self.db.commit(); return int(command)
+            except BaseException:
+                self.db.rollback(); raise
+
     def transition(self, ident: str, state: str, detail: Any = None, expected: str | None = None) -> None:
         with self.lock:
             self._begin()
@@ -232,6 +254,45 @@ class Store:
 class Worker:
     """Durable worker stages. Observer planning is enabled only by private config."""
     def __init__(self, root: Path, store: Store): self.root, self.store, self.config = root, store, Path(os.environ.get("BET_WORKER_CONFIG", str(root / "worker-config.json")))
+
+    EVENTS = {
+        "deposit_observed": "observing", "deposit_approval_ready": "awaiting_approval",
+        "issuance_authorized": "issuing", "issuance_submitted": "awaiting_chain",
+        "issuance_finalized": "issued", "deposit_completed": "completed",
+        "redemption_observed": "observing", "redemption_approval_ready": "awaiting_approval",
+        "payout_prepared": "payout_prepared", "payout_authorized": "awaiting_signatures",
+        "payout_broadcast": "broadcasting", "btc_finalized": "awaiting_btc_finality",
+        "settlement_ready": "awaiting_solana_settlement", "redemption_completed": "completed",
+        "incident_suspended": "suspended",
+    }
+
+    def _apply_command(self, command: dict[str, Any]) -> None:
+        target = self.EVENTS.get(command["event"])
+        if target is None: raise ValueError("unknown workflow event")
+        evidence = json.loads(command["evidence"])
+        evidence["command_id"] = command["id"]
+        self.store.transition(command["operation_id"], target, evidence)
+
+    def process_commands(self, limit: int = 50) -> int:
+        with self.store.lock:
+            rows = self.store.db.execute("SELECT * FROM commands WHERE status='pending' AND available_at<=? AND (locked_until IS NULL OR locked_until<?) ORDER BY id LIMIT ?", (time.time(), time.time(), limit)).fetchall()
+            self.store._begin()
+            try:
+                for row in rows: self.store.db.execute("UPDATE commands SET attempts=attempts+1,locked_until=? WHERE id=? AND status='pending'", (time.time()+60, row['id']))
+                self.store.db.commit()
+            except BaseException: self.store.db.rollback(); raise
+        applied = 0
+        for row in rows:
+            try:
+                self._apply_command(dict(row))
+                with self.store.lock:
+                    self.store._begin(); self.store.db.execute("UPDATE commands SET status='applied',applied_at=?,locked_until=NULL WHERE id=? AND status='pending'", (now(), row['id'])); self.store.db.commit()
+                applied += 1
+            except Exception as exc:
+                with self.store.lock:
+                    self.store._begin(); self.store.db.execute("UPDATE commands SET status='failed',last_error=?,locked_until=NULL WHERE id=? AND status='pending'", (type(exc).__name__, row['id'])); self.store.db.commit()
+                self.store.health("workflow-executor", "error", {"command_id": row['id'], "error": type(exc).__name__})
+        return applied
 
     def build_observer(self):
         if not self.config.exists(): return {"state": "blocked", "reason": "private observer configuration absent"}
@@ -299,6 +360,7 @@ class Worker:
                 self._attach_plan(row["id"], "awaiting_approval", plan, "observing")
 
     def tick(self) -> None:
+        self.process_commands()
         obs = self.observer_state(); self.store.health("reserve-observer", obs["state"], {k: v for k, v in obs.items() if k not in ("observation", "observer")}); self.store.health("chain-observers", obs["state"], {k: v for k, v in obs.items() if k not in ("observation", "observer")})
         self.store.health("deposit-processor", "blocked", {"reason": "chain execution and independent approval gate"})
         self.store.health("redemption-processor", "blocked", {"reason": "threshold signers and broadcast authorization gate"})
