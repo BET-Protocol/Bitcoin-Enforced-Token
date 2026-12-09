@@ -1,11 +1,17 @@
 # BET master handover
 
-Updated: 2026-12-09
+Updated: 2026-12-09T15:20Z
 
 ## Current verified state
 
 - Canonical repository: `BET-Protocol/Bitcoin-Enforced-Token`.
-- Public repository HEAD is `ec7046d` (`Validate workflow commands against finalized chain evidence`).
+- Public repository HEAD is `2ef48e05223e1595ad596ab83bbd1d0cd7590277` (`Record observer-validated coordinator acceptance`).
+- Finalized mainnet payer check: `4GQpYCJdBwqsYxcgZdJXLm2smeuwbpnF36Wvk4CYYLnZ` holds `136,765,334` lamports (`0.136765334 SOL`); no transaction was sent by this checkpoint.
+- Reserved launch identities were re-derived from the existing protected key files and match the launch plan: payer `4GQpYCJdBwqsYxcgZdJXLm2smeuwbpnF36Wvk4CYYLnZ`, candidate mint `75L4XYduBSteRKrcKPVu4ZAx22YgN27vmvwL8wj1emsc`, candidate program `APZQVLQv8TehoRrNtBSduzsp2uJPRwsQLJRNdk41AYF6`, config PDA `3A7nYJyJoiSmg3yi17VeNJE2yfBT3B2g7YRHixTncisP`, and recipient `TbAdsLU6HhP6qHqkjXR9vhNohPLejaHrv7yxdcZpBFU`.
+- Candidate mint and controller program were independently checked against finalized mainnet and neither account exists yet. These remain reserved identities, not published identities.
+- Existing accepted controller artifact `/home/deploy/BET/BET-V1-candidate/build/candidate/bet_gate.so` is `98,792` bytes and matches SHA256 `906b5b0f2c1145afecff8c94172e3c58675fc6d06dbcf87a07a52b1334d00a37`.
+- The existing launch plan specifies zero initial BET and the production mint packet design specifies zero decimals, temporary payer mint authority, null freeze authority, metadata URI `https://bet-protocol.github.io/Bitcoin-Enforced-Token/metadata.json`, then mint-authority handoff to the controller config PDA. Metadata and upgrade authority public keys are not yet supplied by an accepted ceremony.
+- The existing ceremony challenge is present, but no operator enrollment files or ceremony proposal exist. The unsigned mint packet therefore has not been generated; no packet checksum is claimed.
 - Public `release.json` is still `stage: mainnet-preparation` with `identity: null` and all deposit, redemption, trading and Jupiter services false.
 - Official mint: **does not exist / not published**.
 - Mainnet controller: **not deployed**.
@@ -48,7 +54,7 @@ Updated: 2026-12-09
 
 ## Funding snapshot
 
-The refreshed server report at `production-v1/reports/funding.json` records a zero-lamport payer balance and a conservative known cash envelope of `1,029,093,720` lamports (`1.029093720 SOL`). This is not a complete launch budget. It excludes exact current deployment/signature fees, governance, independent infrastructure, review, compliance, BTC operating treasury, pool accounts/liquidity, and ongoing costs. The prior example of `1,000,000` backed BET and `1,000,000` reserve sats is not an authorization or a real balance.
+The refreshed read-only preflight at this checkpoint records a finalized payer balance of `136,765,334` lamports and a conservative known cash envelope of `1,025,359,920` lamports (`1.025359920 SOL`) for the zero-seed example. This is not a complete launch budget. It excludes exact current deployment/signature fees, governance, independent infrastructure, review, compliance, BTC operating treasury, pool accounts/liquidity, and ongoing costs. The prior example of `1,000,000` backed BET and `1,000,000` reserve sats is not an authorization or a real balance.
 
 The categorized report distinguishes known permanent account rent (`526,392,160`
 lamports), temporary recoverable deployment envelope (`502,701,560` lamports),
@@ -59,6 +65,9 @@ additional charge). Unknown external categories remain explicitly null.
 
 - Authenticated GitHub write access and Pages deployment verification.
 - Three independent operators, each with separate custody, node, recovery and administrative control.
+- Three signed enrollment JSON artifacts bound to the current ceremony challenge, one each for `operator1`, `operator2`, and `operator3`, including distinct Bitcoin keys, Solana attestors, ML-KEM-768 keys, ML-DSA-65 keys and attestor proofs.
+- The approved metadata-authority and upgrade-authority public keys, plus the treasury and operating Bitcoin public keys required by the ceremony command.
+- A completed ceremony proposal with the threshold/quorum evidence; same-host laboratory keys cannot satisfy this requirement.
 - Independent security review and remediation of critical/high findings.
 - Governance authorization for release, upgrade/metadata authorities, custody and emergency actions.
 - Funded and validated Bitcoin/Solana production nodes and offline recovery.
@@ -79,6 +88,24 @@ claiming the public site is updated.
 
 Financial activation remains deliberately disabled. No wallet was regenerated,
 no cryptocurrency was spent, and no unrelated production service was restarted.
+
+## Verified production-preparation checkpoint
+
+The local launch plan and protected key files were inspected without exposing
+private key material. The four existing roles (`recipient`, `payer`, `program`,
+and `mint`) all re-derived to the reserved public identities above. The release
+registry remains `stage: mainnet-preparation` with `identity: null`; all
+financial and market services remain false. The controller build verification
+passed against the accepted artifact and the source-controlled production
+planner remains read-only: it never signs, deploys, or broadcasts.
+
+The intended unsigned launch packet, once the ceremony proposal exists, is
+generated at `production-v1/reports/unsigned-mint-plan.json` by the existing
+`production.py mint-plan` command. Its planned instruction order is: create
+the 82-byte SPL mint account, initialize a zero-decimal mint, create Metaplex
+metadata using the reviewed URI, hand mint authority to the config PDA, and
+initialize the controller paused. At this checkpoint that file does not exist,
+so no packet location or checksum is asserted.
 
 ## Independent review follow-up
 
