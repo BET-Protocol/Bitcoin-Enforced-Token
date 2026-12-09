@@ -49,6 +49,34 @@ def private_path(path: Path) -> None:
     if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or stat.S_IMODE(st.st_mode) & 0o077:
         raise RuntimeError(f"unsafe private path: {path}")
 
+EVENT_EVIDENCE = {
+    "deposit_observed": ("deposit_txid",),
+    "deposit_approval_ready": ("request_id", "deposit_txid"),
+    "issuance_authorized": ("signature",),
+    "issuance_submitted": ("signature",),
+    "issuance_finalized": ("signature",),
+    "deposit_completed": (),
+    "redemption_observed": ("nonce",),
+    "redemption_approval_ready": ("nonce",),
+    "payout_prepared": (),
+    "payout_authorized": ("proposal_sha256",),
+    "payout_broadcast": ("txid", "proposal_sha256"),
+    "btc_finalized": ("txid",),
+    "settlement_ready": ("txid",),
+    "redemption_completed": ("txid", "signature"),
+    "incident_suspended": ("coverage_shortfall",),
+}
+
+def validate_event_evidence(event: str, evidence: dict[str, Any]) -> None:
+    required = EVENT_EVIDENCE.get(event)
+    if required is None: raise ValueError("unknown workflow event")
+    if evidence.get("verified") is not True or not isinstance(evidence.get("source"), str): raise ValueError("verified source evidence required")
+    for field in required:
+        if field not in evidence or evidence[field] in (None, ""): raise ValueError(f"missing stage evidence: {field}")
+    for field in ("deposit_txid", "txid", "burn_txid", "nonce", "signature", "proposal_sha256"):
+        value = evidence.get(field)
+        if value is not None and (not isinstance(value, str) or len(value) < 16): raise ValueError(f"invalid stage identity: {field}")
+
 class Store:
     """Transactional SQLite state store shared by coordinator and API processes."""
     def __init__(self, path: Path):
@@ -191,7 +219,7 @@ class Store:
 
     def enqueue(self, ident: str, event: str, evidence: dict[str, Any]) -> int:
         if not isinstance(event, str) or not event or not isinstance(evidence, dict): raise ValueError("invalid workflow command")
-        if evidence.get("verified") is not True or not isinstance(evidence.get("source"), str): raise ValueError("verified source evidence required")
+        validate_event_evidence(event, evidence)
         with self.lock:
             self._begin()
             try:
@@ -205,21 +233,23 @@ class Store:
             except BaseException:
                 self.db.rollback(); raise
 
+    def _transition_locked(self, ident: str, state: str, detail: Any = None, expected: str | None = None) -> None:
+        row = self.db.execute("SELECT state FROM operations WHERE id=?", (ident,)).fetchone()
+        if row is None: raise ValueError("unknown operation")
+        old = row[0]
+        if expected is not None and old != expected: raise ValueError("concurrent state transition")
+        if state not in GRAPH.get(old, set()): raise ValueError(f"transition {old}->{state} not permitted")
+        if state not in ("observing", "suspended", "rejected") and (not isinstance(detail, dict) or detail.get("verified") is not True): raise ValueError("verified evidence required for financial transition")
+        err = canonical(detail) if state == "ambiguous_chain_state" else None
+        cur = self.db.execute("UPDATE operations SET state=?,updated_at=?,last_error=?,attempts=attempts+1 WHERE id=? AND state=?", (state, now(), err, ident, old))
+        if cur.rowcount != 1: raise ValueError("concurrent state transition")
+        self._event(ident, "state_changed", {"from": old, "to": state, "detail": detail}); self._outbox(ident, "workflow.state_changed", {"from": old, "to": state})
+
     def transition(self, ident: str, state: str, detail: Any = None, expected: str | None = None) -> None:
         with self.lock:
             self._begin()
             try:
-                row = self.db.execute("SELECT state FROM operations WHERE id=?", (ident,)).fetchone()
-                if row is None: raise ValueError("unknown operation")
-                old = row[0]
-                if expected is not None and old != expected: raise ValueError("concurrent state transition")
-                if state not in GRAPH.get(old, set()): raise ValueError(f"transition {old}->{state} not permitted")
-                if state not in ("observing", "suspended", "rejected") and (not isinstance(detail, dict) or detail.get("verified") is not True):
-                    raise ValueError("verified evidence required for financial transition")
-                err = canonical(detail) if state == "ambiguous_chain_state" else None
-                cur = self.db.execute("UPDATE operations SET state=?,updated_at=?,last_error=?,attempts=attempts+1 WHERE id=? AND state=?", (state, now(), err, ident, old))
-                if cur.rowcount != 1: raise ValueError("concurrent state transition")
-                self._event(ident, "state_changed", {"from": old, "to": state, "detail": detail}); self._outbox(ident, "workflow.state_changed", {"from": old, "to": state}); self.db.commit()
+                self._transition_locked(ident, state, detail, expected); self.db.commit()
             except BaseException: self.db.rollback(); raise
 
     def claim_outbox(self, limit: int = 50, lease: int = 60) -> list[dict[str, Any]]:
@@ -271,7 +301,19 @@ class Worker:
         if target is None: raise ValueError("unknown workflow event")
         evidence = json.loads(command["evidence"])
         evidence["command_id"] = command["id"]
-        self.store.transition(command["operation_id"], target, evidence)
+        validate_event_evidence(command["event"], evidence)
+        with self.store.lock:
+            self.store._begin()
+            try:
+                row = self.store.db.execute("SELECT status FROM commands WHERE id=?", (command["id"],)).fetchone()
+                if row is None or row[0] != "pending": self.store.db.rollback(); return
+                self.store._transition_locked(command["operation_id"], target, evidence)
+                self.store.db.execute("UPDATE commands SET status='applied',applied_at=?,locked_until=NULL WHERE id=? AND status='pending'", (now(), command["id"]))
+                self.store._event(command["operation_id"], "command_applied", {"command_id": command["id"], "event": command["event"]})
+                self.store._outbox(command["operation_id"], "workflow.command_applied", {"command_id": command["id"], "event": command["event"]})
+                self.store.db.commit()
+            except BaseException:
+                self.store.db.rollback(); raise
 
     def process_commands(self, limit: int = 50) -> int:
         with self.store.lock:
@@ -285,8 +327,6 @@ class Worker:
         for row in rows:
             try:
                 self._apply_command(dict(row))
-                with self.store.lock:
-                    self.store._begin(); self.store.db.execute("UPDATE commands SET status='applied',applied_at=?,locked_until=NULL WHERE id=? AND status='pending'", (now(), row['id'])); self.store.db.commit()
                 applied += 1
             except Exception as exc:
                 with self.store.lock:
