@@ -70,7 +70,7 @@ No external dependency above is represented as completed.
 
 ## Consolidated publication record
 
-The canonical repository contains the non-secret engine, coordinator/API,
+The canonical repository is now at `5a89f3f` and contains the non-secret engine, coordinator/API,
 operator-daemon template, governance verifier, funding categorization, and
 acceptance tests. GitHub authentication was verified from this environment as
 `AnthonyRex` with repository `ADMIN` permission. The Pages deployment for
