@@ -56,7 +56,7 @@ All amounts above are test assets, not real funds. This is not an independent se
 
 ## V1 migration-ready checkpoint
 
-The full V1 laboratory lifecycle subsequently passed, including on-chain redemption settlement and same-mint reserve migration. See [V1 laboratory acceptance and release gates](V1-STATUS.md). The initial architecture relies on threshold custody; Bitcoin-enforced withdrawal remains future research.
+The full V1 laboratory lifecycle subsequently passed, including on-chain redemption settlement and same-mint reserve migration. A separate normal-delay operator integration gate also passed, including replacement-chain incident suspension. See [V1 laboratory acceptance and release gates](V1-STATUS.md). The initial architecture relies on threshold custody; Bitcoin-enforced withdrawal remains future research.
 
 ## How to get BET — after launch only
 
@@ -66,7 +66,7 @@ Draft wallet metadata: [metadata.json](metadata.json). Logo: [PNG](assets/bet-lo
 
 ## Post-quantum security direction
 
-A local operator-message protection prototype has been tested with ML-KEM-768, ML-DSA-65 and AES-256-GCM. See [post-quantum security status](PQC-STATUS.md). Production operator integration and review remain pending. This does not make the underlying Bitcoin or Solana signature rules quantum-safe. Native-chain security remains a separate future research and migration requirement.
+The operator-message protection prototype using ML-KEM-768, ML-DSA-65 and AES-256-GCM passed all ten tests on the development server on 2026-12-09. See [post-quantum security status](PQC-STATUS.md). Production operator integration and review remain pending. This does not make the underlying Bitcoin or Solana signature rules quantum-safe. Native-chain security remains a separate future research and migration requirement.
 
 ## Security before launch
 
