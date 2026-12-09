@@ -5,7 +5,7 @@ Updated: 2026-12-09
 ## Current verified state
 
 - Canonical repository: `BET-Protocol/Bitcoin-Enforced-Token`.
-- Public repository HEAD is `1c71880` (`Complete durable prelaunch engine and governance controls`), pushed to `main` after verification.
+- Public repository HEAD is `ec7046d` (`Validate workflow commands against finalized chain evidence`).
 - Public `release.json` is still `stage: mainnet-preparation` with `identity: null` and all deposit, redemption, trading and Jupiter services false.
 - Official mint: **does not exist / not published**.
 - Mainnet controller: **not deployed**.
@@ -82,7 +82,7 @@ no cryptocurrency was spent, and no unrelated production service was restarted.
 
 ## Independent review follow-up
 
-The coordinator was hardened to schema 3 and the installed runtime was
+The coordinator is schema 4 and the installed runtime was
 verified byte-for-byte against the published coordinator/API sources. The
 outbox now uses distinct sequence identities with claim/lease, acknowledgment,
 retry and crash-recovery fields; immutable original request payloads preserve
@@ -91,12 +91,13 @@ require verified evidence; and redemption matching carries holder, mint, nonce,
 epoch and finalized transaction identity when supplied.
 
 The integrated laboratory runner now imports the installed coordinator and
-records real-chain-evidence transitions. The verified rerun reached finalized
+records observer-validated chain-evidence transitions. The verified rerun reached finalized
 issuance, atomic burn, native PSBT signing with two vault shares and one
 operating-wallet share, Bitcoin payout, finalized Solana settlement, and
 replacement-chain incident pause. It observed fork height 119, old tip 125,
 replacement tip 126, 700,000 mature reserve against 900,000 recorded supply,
-and controller mode 0. Disposable same-host roles are not independent
-production custody; live PQC transport and autonomous financial execution
-remain gated until their production handlers and external operators are
-deployed.
+and controller mode 0. Command execution, state transition, audit, outbox and
+acknowledgment commit atomically. Disposable same-host roles are not
+independent production custody; public wallet/API deployment, live production
+operator custody, mainnet deployment, Meteora and Jupiter activation remain
+gated.
