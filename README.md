@@ -74,6 +74,15 @@ The current experimental Bitcoin vault uses threshold custody. A signing quorum 
 
 No public funds should be accepted until these requirements are resolved and the deployment is independently reviewed.
 
+## Server coordinator source
+
+The installed durable prelaunch coordinator and loopback API are documented in
+[PRODUCTION-COORDINATOR.md](PRODUCTION-COORDINATOR.md), with non-secret source
+under [`ops/coordinator/`](ops/coordinator/) and systemd templates under
+[`deploy/systemd/`](deploy/systemd/). These components publish status and
+preserve request state but deliberately reject financial-service requests until
+the release registry and independent production gates authorize activation.
+
 ## Roadmap
 
 - [x] Native Bitcoin deposit and redemption pilot
@@ -96,4 +105,3 @@ Project website and live dashboard: https://bet-protocol.github.io/Bitcoin-Enfor
 This repository is the project information channel. The official mainnet mint is published in the release registry immediately following finalized creation and verification. Identity publication does not enable deposit, redemption or trading services. There is no token sale, airdrop, deposit campaign or official trading pair at this stage.
 
 BET is an independent research project; it is not affiliated with Bitcoin Core, the Solana Foundation, Meteora or Jupiter. The logo represents the project's verification objective, not a certification or audit.
-

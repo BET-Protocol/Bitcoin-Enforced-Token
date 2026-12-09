@@ -1,0 +1,25 @@
+[Unit]
+Description=BET V1 durable prelaunch coordinator
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=betcoord
+Group=betcoord
+WorkingDirectory=/usr/local/lib/bet-coordinator
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 /usr/local/lib/bet-coordinator/coordinator.py --root /var/lib/bet-coordinator
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/bet-coordinator
+MemoryMax=512M
+TasksMax=64
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

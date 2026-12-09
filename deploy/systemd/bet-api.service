@@ -1,0 +1,25 @@
+[Unit]
+Description=BET V1 loopback prelaunch API
+After=bet-coordinator.service
+Requires=bet-coordinator.service
+
+[Service]
+Type=simple
+User=betcoord
+Group=betcoord
+WorkingDirectory=/usr/local/lib/bet-coordinator
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 /usr/local/lib/bet-coordinator/api.py --root /var/lib/bet-coordinator --host 127.0.0.1 --port 8787
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/bet-coordinator
+MemoryMax=256M
+TasksMax=32
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
