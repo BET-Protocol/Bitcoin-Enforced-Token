@@ -70,7 +70,7 @@ No external dependency above is represented as completed.
 
 ## Consolidated publication record
 
-The canonical repository is now at `5a89f3f` and contains the non-secret engine, coordinator/API,
+The canonical repository contains the non-secret engine, coordinator/API,
 operator-daemon template, governance verifier, funding categorization, and
 acceptance tests. GitHub authentication was verified from this environment as
 `AnthonyRex` with repository `ADMIN` permission. The Pages deployment for
@@ -91,10 +91,12 @@ require verified evidence; and redemption matching carries holder, mint, nonce,
 epoch and finalized transaction identity when supplied.
 
 The integrated laboratory runner now imports the installed coordinator and
-records real-chain-evidence transitions. It reached finalized issuance, real
-atomic burn, threshold PSBT signing, Bitcoin payout, and finalized Solana
-settlement. The deliberate reorganization phase stalled in Bitcoin txindex
-recovery during the consolidated rerun and was stopped as a disposable-lab
-failure; it is not claimed as a completed coordinator-mediated reorg acceptance.
-The accepted prior lab evidence still documents on-chain reorg detection and
-pause, but the follow-up runner needs that recovery stall resolved.
+records real-chain-evidence transitions. The verified rerun reached finalized
+issuance, atomic burn, native PSBT signing with two vault shares and one
+operating-wallet share, Bitcoin payout, finalized Solana settlement, and
+replacement-chain incident pause. It observed fork height 119, old tip 125,
+replacement tip 126, 700,000 mature reserve against 900,000 recorded supply,
+and controller mode 0. Disposable same-host roles are not independent
+production custody; live PQC transport and autonomous financial execution
+remain gated until their production handlers and external operators are
+deployed.

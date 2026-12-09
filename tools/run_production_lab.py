@@ -8,6 +8,9 @@ from pathlib import Path
 # Reuse the accepted server laboratory and its pinned normal-delay source; the
 # coordinator under test is imported from the installed runtime below.
 ROOT=Path('/home/deploy/BET/BET-V1-launch-gate');sys.path.insert(0,str(ROOT))
+# The accepted launch-gate contains the chain observer; the canonical repo
+# carries the hardened PSBT verifier under ops/engine for production reuse.
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'ops/engine'))
 from policy import *
 from bitcoin_wire import h256
 from settlement_binding import marker
@@ -18,6 +21,7 @@ from ops.workflow import Requests,request,discover,payout_plan,same_proposal
 from ops.approval import build
 from ops.psbt import prepare
 from ops.recovery import inspect_intents
+from ops.psbt_finalize import validate_share,finalize
 sys.path.insert(0,'/usr/local/lib/bet-coordinator')
 from coordinator import Store
 
@@ -39,6 +43,20 @@ def wif(secret):
 def sat(v):
     require(type(v) in (Decimal,int),'nonexact amount');x=Decimal(v)*100000000;require(x==x.to_integral_value(),'fractional sat');return int(x)
 def btcstr(v):return format(Decimal(v)/100000000,'.8f')
+
+def replacement_branch(rpc, miner, last, report):
+    """Build the accepted bounded replacement branch on disposable regtest."""
+    require(rpc('getblockchaininfo')['chain']=='regtest','not regtest')
+    old=rpc('getblockcount'); orphan=rpc('getrawtransaction',last,True)['blockhash']
+    rpc('invalidateblock',orphan); fork=rpc('getblockcount')
+    require(1 <= old-fork <= 144,'unexpected rollback depth')
+    for _ in range(old-fork+1):
+        before=rpc('getbestblockhash'); h=rpc('generateblock',miner,[])['hash']; block=rpc('getblock',h,1)
+        require(block['previousblockhash']==before and block['confirmations']>=1 and len(block['tx'])==1 and last not in block['tx'],'replacement block not coinbase-only')
+    require(rpc('getblockcount')==old+1,'replacement height mismatch')
+    require(rpc('getblockheader',orphan,True)['confirmations']==-1,'orphan block still active')
+    require(rpc('gettxout',last,0,False) is None,'orphan deposit returned to confirmed UTXO set')
+    report('PASS_OPS_REORG_REPLACEMENT_BRANCH',old_height=old,fork_height=fork,new_height=old+1)
 
 def main():
     base=Path('/home/deploy/BET');require(ROOT.is_relative_to(base),'server lab must remain in BET')
@@ -110,6 +128,14 @@ def main():
         prev=[{'txid':c.point[0],'vout':c.point[1],'scriptPubKey':v.hex(),'witnessScript':witness,'amount':btcstr(c.sats)} for c in coins]
         # Bitcoin Core accepts string amounts for prevtxs.
         one=rpc('signrawtransactionwithkey',unsigned,[wif(keys[0]['secret'])],prev);require(not one['complete'],'one vault signer accepted');single=rpc('signrawtransactionwithwallet',one['hex'],prev,wallet=True);require(not single['complete'] and not rpc('testmempoolaccept',[single['hex']])[0]['allowed'],'one signer accepted');two=rpc('signrawtransactionwithkey',unsigned,[wif(k['secret']) for k in keys[:2]],prev);signed=rpc('signrawtransactionwithwallet',two['hex'],prev,wallet=True);require(signed['complete'] and rpc('testmempoolaccept',[signed['hex']])[0]['allowed'],'threshold spend rejected');return bytes.fromhex(signed['hex'])
+    def private_rpc(method,*args):
+        require(method=='descriptorprocesspsbt','private RPC method')
+        require(rpc('getblockchaininfo')['chain']=='regtest','private RPC not regtest')
+        cmd=['bitcoin-cli',*opts,'-stdin',method]
+        payload=''.join((v if isinstance(v,str) else json.dumps(v,separators=(',',':')))+'\n' for v in args)
+        q=subprocess.run(cmd,input=payload,text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=60)
+        require(q.returncode==0,'private regtest PSBT RPC failed')
+        return json.loads(q.stdout,parse_float=Decimal)
     try:
         ident=node('prepare');bk=node('btc-keys');temp=json.loads(state.read_text());authority=temp['payer']['pub'];b=start(['bitcoind',*opts,'-server=1','-listen=0','-connect=0','-dnsseed=0','-discover=0','-rpcbind=127.0.0.1','-rpcallowip=127.0.0.1','-dbcache=64','-maxmempool=32','-txindex=1','-printtoconsole=1'],'bitcoin.log');wait(b,lambda:rpc('getblockchaininfo')['chain']=='regtest','Bitcoin');require(rpc('getblockcount')==0,'not fresh regtest');rpc('createwallet','betlab');miner,_=address('miner');rpc('generatetoaddress',101,miner)
         v,spk=vault(bk);treasury,tspk=address('treasury');operating,ospk=address('operating');destination,dspk=address('recipient');btcgen=rpc('getblockhash',0)
@@ -175,18 +201,32 @@ def main():
             o=observer();j=Journal(lab/f'operator-{k}.db');plan=payout_plan(o,2000,journal=j);j.close();psbt=prepare(o,plan,descriptors);plans.append(plan);psbts.append(psbt)
             j=Journal(lab/f'operator-{k}.db');o=observer();recovery=inspect_intents(o,j);j.close();require(len(recovery)==1 and recovery[0]['state']=='UNKNOWN_NEVER_REPLACE_AUTOMATICALLY','unknown payout recovery')
         require(same_proposal(plans[0],plans[1]) and psbts[0]['psbt']==psbts[1]['psbt'],'payout disagreement');plan=plans[0];ctransition(rop['id'],'awaiting_signatures',{'source':'two-independent-proposal-reconciliation','proposal_sha256':hashlib.sha256(psbts[0]['psbt'].encode()).hexdigest()},'payout_prepared');report('PASS_OPS_PSBT_AND_RESTART_LOCK',txid=plan['txid'],miner_fee=plan['miner_fee_sats'])
-        # Raw threshold signing path proven in V1 A; actual PSBT signing is not claimed.
-        coin=next(c for c in inventory(spk) if c.point==(first,0));raw=sign_vault(plan['raw_hex'],bk,spk,v['redeemScript'],[coin]);require(parse_tx(raw).txid[::-1].hex()==plan['txid'],'signed payout changed');ctransition(rop['id'],'broadcasting',{'source':'threshold-finalized-psbt','txid':plan['txid']},'awaiting_signatures');tid=rpc('sendrawtransaction',raw.hex());require(tid==plan['txid'],'broadcast payout mismatch');ctransition(rop['id'],'awaiting_btc_finality',{'source':'bitcoin-node-broadcast','txid':tid},'broadcasting');rpc('generatetoaddress',6,miner);wait_index()
+        # Native PSBT shares: two disposable vault roles plus the operating
+        # wallet each sign a separately validated copy. Secrets remain in the
+        # disposable regtest wallet and are never used by production services.
+        original=psbts[0]['psbt'];opkey=rpc('getaddressinfo',operating,wallet=True)['pubkey'];tx=parse_tx(bytes.fromhex(plan['raw_hex']));roles=[]
+        for h,i in tx.inputs:
+            u=rpc('gettxout',h[::-1].hex(),i,True);require(u is not None,'PSBT input disappeared');roles.append(bytes.fromhex(u['scriptPubKey']['hex']))
+        shares=[]
+        for k in range(2):
+            key=bk[k]['pub'];private=vault_descriptor.replace(key,wif(bk[k]['secret']))
+            part=private_rpc('descriptorprocesspsbt',original,[private],'ALL',False,False)['psbt']
+            validate_share(rpc,original,part,[{key} if x==spk else set() for x in roles]);shares.append(part)
+        part=rpc('walletprocesspsbt',original,True,'ALL',False,False,wallet=True)['psbt']
+        validate_share(rpc,original,part,[{opkey} if x==ospk else set() for x in roles]);shares.append(part)
+        require(not rpc('finalizepsbt',rpc('combinepsbt',[shares[0],shares[2]]))['complete'],'one vault signer accepted')
+        require(not rpc('finalizepsbt',rpc('combinepsbt',shares[:2]))['complete'],'operating signature missing accepted')
+        raw=finalize(rpc,original,shares,plan);require(parse_tx(raw).txid[::-1].hex()==plan['txid'],'signed payout changed');ctransition(rop['id'],'broadcasting',{'source':'native-psbt-threshold-finalization','txid':plan['txid'],'proposal_sha256':hashlib.sha256(original.encode()).hexdigest()},'awaiting_signatures');tid=rpc('sendrawtransaction',raw.hex());require(tid==plan['txid'],'broadcast payout mismatch');ctransition(rop['id'],'awaiting_btc_finality',{'source':'bitcoin-node-broadcast','txid':tid},'broadcasting');rpc('generatetoaddress',6,miner);wait_index()
         for k in range(2):
             j=Journal(lab/f'operator-{k}.db');recovery=inspect_intents(observer(),j);j.close();require(recovery[0]['state']=='CONFIRMED_AWAITING_SETTLEMENT','confirmed recovery')
-        ctransition(rop['id'],'awaiting_solana_settlement',{'source':'bitcoin-finality','txid':tid},'awaiting_btc_finality');sig=approve('settle',lambda o:o.settlement_plan(tid));st=snapshot();require(st['supply']==st['recorded_reserve']==st['observed_mature_reserve']==700000 and st['pending']==0 and total(tspk)==3900,'post-settlement state');ctransition(rop['id'],'completed',{'source':'finalized-solana-settlement','signature':sig,'txid':tid},'awaiting_solana_settlement');report('PASS_OPS_DETACHED_SETTLEMENT',signature=sig,treasury_sats=3900,coordinator_operation=rop['id'],**st)
+        ctransition(rop['id'],'awaiting_solana_settlement',{'source':'bitcoin-finality','txid':tid},'awaiting_btc_finality');sig=approve('settle',lambda o:o.settlement_plan(tid));st=snapshot();require(st['supply']==st['recorded_reserve']==st['observed_mature_reserve']==700000 and st['pending']==0 and total(tspk)==3900,'post-settlement state');ctransition(rop['id'],'completed',{'source':'finalized-solana-settlement','signature':sig,'txid':tid},'awaiting_solana_settlement');report('PASS_OPS_DETACHED_SETTLEMENT',signature=sig,treasury_sats=3900,coordinator_operation=rop['id'],psbt_native_detached_signing=True,**st)
         for k in range(2):
             j=Journal(lab/f'operator-{k}.db');recovery=inspect_intents(observer(),j);j.close();require(recovery[0]['state']=='SETTLED','settled recovery')
-        last=registered_deposit(200000);require(snapshot()['supply']==900000,'second issuance');rpc('invalidateblock',rpc('getrawtransaction',last,True)['blockhash']);wait_index();st=snapshot();require(st['action']=='INCIDENT_REVIEW' and st['coverage_shortfall']==200000,'reorg detection');
+        last=registered_deposit(200000);require(snapshot()['supply']==900000,'second issuance');replacement_branch(rpc,miner,last,report);wait_index();st=snapshot();require(st['action']=='INCIDENT_REVIEW' and st['coverage_shortfall']==200000,'reorg detection');
         def pause(o):
             st=o.inspect();require(st['action']=='INCIDENT_REVIEW','no incident');return {'action':'pause','revision':o.c.revision}
         sig=approve('pause',pause);st=snapshot();require(st['mode']==0 and st['coverage_shortfall']==200000,'pause failed');report('PASS_OPS_REORG_OBSERVED_AND_PAUSED',signature=sig,**st)
-        report('COMPLETE_OPS_LOCAL_LIFECYCLE',normal_delay_binary=True,mainnet=False,independent_operators=False,psbt_proposal_tested=True,psbt_native_detached_signing=False,pqc_live_integration=False,coordinator_integrated=True,**st)
+        report('COMPLETE_OPS_LOCAL_LIFECYCLE',normal_delay_binary=True,mainnet=False,independent_operators=False,psbt_proposal_tested=True,psbt_native_detached_signing=True,pqc_live_integration=False,coordinator_integrated=True,**st)
     finally:
         coordinator.close()
         for q in reversed(procs):
