@@ -186,7 +186,7 @@ def main():
         def pause(o):
             st=o.inspect();require(st['action']=='INCIDENT_REVIEW','no incident');return {'action':'pause','revision':o.c.revision}
         sig=approve('pause',pause);st=snapshot();require(st['mode']==0 and st['coverage_shortfall']==200000,'pause failed');report('PASS_OPS_REORG_OBSERVED_AND_PAUSED',signature=sig,**st)
-        report('COMPLETE_OPS_LOCAL_LIFECYCLE',normal_delay_binary=True,mainnet=False,independent_operators=False,psbt_signing_tested=True,pqc_live_integration=False,coordinator_integrated=True,**st)
+        report('COMPLETE_OPS_LOCAL_LIFECYCLE',normal_delay_binary=True,mainnet=False,independent_operators=False,psbt_proposal_tested=True,psbt_native_detached_signing=False,pqc_live_integration=False,coordinator_integrated=True,**st)
     finally:
         coordinator.close()
         for q in reversed(procs):

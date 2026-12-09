@@ -14,7 +14,9 @@ Observed during the consolidated run:
   issuance and the coordinator operation completed;
 - a real atomic 300,000-unit burn produced a pending receipt;
 - two independently rebuilt payout proposals matched, restart recovery
-  preserved the unknown payout lock, and a threshold Bitcoin PSBT was signed;
+  preserved the unknown payout lock, and the accepted raw threshold-signing
+  path produced the real payout; PSBT-native detached signature combination
+  remains unclaimed;
 - the real regtest payout was broadcast and finalized, followed by finalized
   Solana settlement; coordinator transitions reached `completed`;
 - a second 200,000-sat deposit reached issuance before the deliberate Bitcoin
