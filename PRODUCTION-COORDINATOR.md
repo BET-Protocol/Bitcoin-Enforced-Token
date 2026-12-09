@@ -7,6 +7,11 @@ used by the server installation. It is intentionally safe-by-default:
 - wallet challenge issuance and Ed25519 authentication primitives;
 - explicit operation states and restart-safe status publication;
 - bounded request bodies and loopback-only API exposure;
+- transactional state-transition graph, audit events and a durable outbox;
+- reserve-observer, deposit, redemption, operator-transport and reconciliation
+  worker stages with explicit blocked/incident health states;
+- wallet sessions with expiry, replay-protected challenges, idempotency and
+  owner-scoped request lookup;
 - no private keys, minting, signing, Bitcoin broadcast, Solana broadcast or
   automatic replay of ambiguous transactions.
 
@@ -26,6 +31,12 @@ disabled at boot until an operator explicitly authorizes service activation.
 
 The existing production workspace remains protected separately; no wallet or
 launch identity is read by this coordinator runtime.
+
+Independent operator hosts can run `ops/coordinator/operator_daemon.py` with
+the example systemd unit. It verifies pinned ML-KEM/ML-DSA envelopes and
+durably archives review payloads. Blockchain signing remains a separate local
+operator action requiring independent Observer reconstruction and explicit
+approval; the daemon never signs automatically.
 
 ## Public release state
 

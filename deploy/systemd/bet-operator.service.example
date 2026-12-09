@@ -1,0 +1,24 @@
+[Unit]
+Description=BET independent operator review daemon
+After=network-online.target
+
+[Service]
+Type=simple
+User=bet-operator
+Group=bet-operator
+WorkingDirectory=/opt/bet-operator/app
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 /opt/bet-operator/app/operator_daemon.py --root /etc/bet-operator --peer /etc/bet-operator/peers/coordinator.json
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/bet-operator
+MemoryMax=256M
+TasksMax=32
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
