@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BET — Bitcoin value, Solana speed</title>
+<meta name="description" content="Turn bitcoin into BET on Solana and back, from your own wallet. 1 BET = 1 satoshi.">
+<link rel="icon" href="bet-logo-512.png">
+<style>
+:root{--bg:#f7f7f5;--card:#fff;--ink:#16181d;--mute:#5d6470;--line:#e3e4e8;--accent:#f7931a;--accent-ink:#fff;--ok:#1a7f4b;--warn:#a15c00;--bad:#b42318;--chip:#f1f2f4}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#171a20;--ink:#eceef2;--mute:#9aa1ad;--line:#272b33;--chip:#20242c;--ok:#3ccf8e;--warn:#f0b35a;--bad:#ff7a6e}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:720px;margin:0 auto;padding:24px 16px 64px}
+header{display:flex;align-items:center;gap:12px;margin-bottom:8px}header img{width:44px;height:44px;border-radius:50%}
+h1{font-size:22px;margin:0}.tag{color:var(--mute);margin:0 0 20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin:14px 0}
+.card h2{font-size:17px;margin:0 0 4px}.sub{color:var(--mute);font-size:14px;margin:0 0 14px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.stat{flex:1 1 150px;background:var(--chip);border-radius:10px;padding:10px 12px}.stat b{display:block;font-size:18px;font-variant-numeric:tabular-nums}.stat span{color:var(--mute);font-size:13px}
+button{font:inherit;font-weight:600;border:0;border-radius:10px;padding:12px 16px;background:var(--accent);color:var(--accent-ink);cursor:pointer;min-height:44px}
+button.secondary{background:var(--chip);color:var(--ink)}button:disabled{opacity:.45;cursor:not-allowed}
+label{display:block;font-size:14px;color:var(--mute);margin:10px 0 4px}
+input{font:inherit;width:100%;padding:11px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-variant-numeric:tabular-nums}
+.quote{margin:12px 0;padding:10px 12px;border-radius:10px;background:var(--chip);font-size:14px;min-height:20px}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}.mono{font-family:ui-monospace,Menlo,monospace;font-size:13px;word-break:break-all}
+.tabs{display:flex;gap:6px;margin:6px 0 2px}.tabs button{flex:1}.tabs button[aria-selected=false]{background:var(--chip);color:var(--ink)}
+ul.act{list-style:none;padding:0;margin:0}ul.act li{border-top:1px solid var(--line);padding:10px 0;font-size:14px}ul.act li:first-child{border-top:0}
+.small{font-size:13px;color:var(--mute)}a{color:inherit}
+.hidden{display:none}
+</style>
+</head>
+<body>
+<main>
+  <header><img src="bet-logo-512.png" alt=""><div style="flex:1"><h1>BET</h1></div><nav class="small"><a href="../">Website</a> · <a href="https://x.com/BitcoinEnforced" rel="noopener">X</a></nav></header>
+  <p class="tag">Bitcoin value, Solana speed. 1 BET = 1 satoshi, backed 1:1 by bitcoin you can check yourself.</p>
+
+  <section class="card" id="proof">
+    <h2>Proof of reserve</h2>
+    <p class="sub">Read live from Bitcoin (two independent explorers) and Solana. Nothing here comes from our server.</p>
+    <div class="row">
+      <div class="stat"><b id="p-vault">…</b><span>BTC in the vault</span></div>
+      <div class="stat"><b id="p-supply">…</b><span>BET in circulation</span></div>
+      <div class="stat"><b id="p-state">…</b><span>status</span></div>
+    </div>
+    <p class="small">Vault address: <span class="mono" id="p-addr"></span></p>
+  </section>
+
+  <section class="card hidden" id="trade">
+    <h2>Trade BET instantly</h2>
+    <p class="sub">Buy or sell any amount of BET in seconds on Solana, with any wallet, through Jupiter (BET/cbBTC pool). Always check the mint address.</p>
+    <p class="small">Official mint: <span class="mono" id="t-mint"></span></p>
+    <a id="t-link" rel="noopener" target="_blank"><button class="secondary" type="button">Open in Jupiter</button></a>
+  </section>
+
+  <section class="card">
+    <div class="row" style="justify-content:space-between">
+      <div><h2>Your wallet</h2><p class="sub" id="w-status">Connect Phantom to turn bitcoin into BET and back.</p></div>
+      <button id="connect">Connect Phantom</button>
+    </div>
+    <div class="row hidden" id="w-bal">
+      <div class="stat"><b id="w-btc">…</b><span>your bitcoin</span></div>
+      <div class="stat"><b id="w-bet">…</b><span>your BET</span></div>
+    </div>
+  </section>
+
+  <section class="card hidden" id="actions">
+    <div class="tabs" role="tablist">
+      <button id="tab-in" role="tab" aria-selected="true">Bitcoin → BET</button>
+      <button id="tab-out" role="tab" aria-selected="false">BET → Bitcoin</button>
+    </div>
+    <div id="pane-in">
+      <p class="sub" style="margin-top:12px">Your wallet sends bitcoin to the vault with your Solana address attached. BET arrives in this same wallet after 6 Bitcoin confirmations (about an hour). Minimum 0.00005 BTC; no maximum.</p>
+      <label for="in-amt">Amount (BTC)</label><input id="in-amt" inputmode="decimal" placeholder="0.0001">
+      <div class="quote" id="in-quote"></div>
+      <button id="in-go" disabled>Review in Phantom</button>
+    </div>
+    <div id="pane-out" class="hidden">
+      <p class="sub" style="margin-top:12px">Burn BET and receive bitcoin at your own address. Fee 0.3% plus a shared Bitcoin network fee. Minimum 5,000 BET (0.00005 BTC); no maximum.</p>
+      <label for="out-amt">Amount (BET)</label><input id="out-amt" inputmode="numeric" placeholder="10000">
+      <label for="out-dest">Send bitcoin to</label><input id="out-dest" class="mono" autocomplete="off" spellcheck="false">
+      <div class="quote" id="out-quote"></div>
+      <button id="out-go" disabled>Review in Phantom</button>
+    </div>
+  </section>
+
+  <section class="card hidden" id="activity">
+    <h2>Your activity</h2>
+    <ul class="act" id="act"></ul>
+  </section>
+
+  <section class="card">
+    <h2>Before you use BET</h2>
+    <p class="small">BET is a pilot. The bitcoin vault is a 2-of-3 multisig held by a single operator, and the system has not had an external audit. Very large redemptions may wait for a manual check by the operator. Only send what you can afford to have delayed. Trade BET any time with any Solana wallet through Jupiter, using the BET/cbBTC pool.</p>
+  </section>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

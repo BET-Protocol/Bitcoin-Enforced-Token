@@ -3,8 +3,8 @@ export const BTC_GENESIS="000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1
 export const TOKEN="TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
 export const LOADER="BPFLoaderUpgradeab1e11111111111111111111111";
 export const RPC="https://api.mainnet-beta.solana.com";
-export const HASH="906b5b0f2c1145afecff8c94172e3c58675fc6d06dbcf87a07a52b1334d00a37";
-export const PROGRAM_BYTES=98792;
+export const HASH="96f7cd87768a9aa540dfcff4f436a068a7a5fd639abcc9ade06e882cc3c9fcc9"; // BET controller V1.1
+export const PROGRAM_BYTES=98224;
 const alphabet="123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 export function un58(s){if(typeof s!=="string"||s.length<1||s.length>90)throw Error("base58 length");let n=0n;for(const c of s){const i=alphabet.indexOf(c);if(i<0)throw Error("base58 character");n=n*58n+BigInt(i)}const a=[];while(n){a.unshift(Number(n&255n));n>>=8n}for(const c of s){if(c!=="1")break;a.unshift(0)}return Uint8Array.from(a)}
 export function pub(s){const a=un58(s);if(a.length!==32||!a.some(Boolean))throw Error("invalid public key");return a}
