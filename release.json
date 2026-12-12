@@ -1,28 +1,28 @@
 {
- "schema": 1,
+ "schema": 2,
  "network": "solana-mainnet",
- "stage": "service-release",
- "identity": {
+ "stage": "launching",
+ "token": null,
+ "floorPool": null,
+ "solPool": null,
+ "params": {
+  "name": "Bitcoin Enforced Token",
+  "symbol": "BET",
+  "decimals": 6,
+  "supply": "21000000",
+  "floorSat": 1,
+  "topSat": 100,
+  "feeBps": 25,
+  "quote": "cbbtcf3aa214zXHbiAZQwf4122FBYbraNdFqgw4iMij",
+  "metadataUri": "https://bet-protocol.github.io/Bitcoin-Enforced-Token/bet.json",
+  "burnSharePct": 50,
+  "burnStopSupply": "10500000",
+  "burnEveryBitcoinBlocks": 2016
+ },
+ "retired": {
   "mint": "75L4XYduBSteRKrcKPVu4ZAx22YgN27vmvwL8wj1emsc",
-  "program": "APZQVLQv8TehoRrNtBSduzsp2uJPRwsQLJRNdk41AYF6",
-  "config": "3A7nYJyJoiSmg3yi17VeNJE2yfBT3B2g7YRHixTncisP",
-  "upgradeAuthority": "9JcNRdj97QLZHfi4SBMypR77mtqCNeKBhphM8ombERKB",
-  "creationSignature": "2DUByPocpYBuqedhVu4bmiRjsyUAfcQeGMzhxt4Yv3wNAdoMBT6PMt6Z8GyHeuTrz9CjmvBK6pqZpt2WBEMV3Ky1",
-  "programSha256": "96f7cd87768a9aa540dfcff4f436a068a7a5fd639abcc9ade06e882cc3c9fcc9",
-  "programBytes": 98224,
-  "vault": "bc1qus9xd5tw7vv9g3aw0jyz4rh7g2t38zhw8xe7peyedmnsppfyf9qs9fenj5"
+  "note": "First BET (0 decimals, minted per BTC deposit). Retired in December 2026 because Jupiter never indexed it (almost certainly because of its 0 decimals). Every unit was held by the project; it was withdrawn from its pools and burned, and the vault bitcoin was returned. No one else held it."
  },
- "market": {
-  "dex": "meteora",
-  "pair": "AzBRbvRDr8UaRVab8Jfps9MydpahGEoyZ4PxMZi9dnLy",
-  "quote": "cbbtcf3aa214zXHbiAZQwf4122FBYbraNdFqgw4iMij"
- },
- "services": {
-  "deposit": true,
-  "redeem": true,
-  "trading": true,
-  "jupiter": true
- },
- "custody": "V1: 2-of-3 Bitcoin multisig, all keys held by one operator; not audited",
- "note": "Only this mint is BET. Verified on-chain by the website on every load."
+ "note": "Only the mint in token.mint is BET. The website verifies it on Solana on every load.",
+ "burns": []
 }

@@ -1,0 +1,22 @@
+{
+  "name": "Bitcoin Enforced Token",
+  "symbol": "BET",
+  "description": "Bitcoin-backed token on Solana with a rising floor. Launched with 21,000,000 BET; mint and freeze authority revoked, so supply can only go down. The entire supply started in a permanently locked Meteora pool against cbBTC (Coinbase Wrapped BTC), priced from 1 sat per BET upward: every BET in circulation was bought with cbBTC that stays in that pool, so BET can always be sold back at the floor (minus the 0.25% pool fee). Half of trading fees buy back and burn BET every 2,016 Bitcoin blocks; each burn raises the floor permanently. Burns stop when 50% of the supply is burned (10,500,000 BET left), when the floor reaches about 3.31 sats. Not audited. Verify everything on the website.",
+  "image": "https://bet-protocol.github.io/Bitcoin-Enforced-Token/assets/bet-logo-512.png",
+  "external_url": "https://bet-protocol.github.io/Bitcoin-Enforced-Token/",
+  "website": "https://bet-protocol.github.io/Bitcoin-Enforced-Token/",
+  "twitter": "https://x.com/BitcoinEnforced",
+  "extensions": {
+    "website": "https://bet-protocol.github.io/Bitcoin-Enforced-Token/",
+    "twitter": "https://x.com/BitcoinEnforced"
+  },
+  "properties": {
+    "category": "image",
+    "files": [
+      {
+        "uri": "https://bet-protocol.github.io/Bitcoin-Enforced-Token/assets/bet-logo-512.png",
+        "type": "image/png"
+      }
+    ]
+  }
+}
