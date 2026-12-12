@@ -49,3 +49,5 @@ async function refresh() {
 $("refresh").onclick = refresh;
 $("copy").onclick = async () => { if (!mint) return; try { await navigator.clipboard.writeText(mint); put("copy", "Copied"); } catch (e) { put("copy", "Select to copy"); } setTimeout(() => put("copy", "Copy"), 2000); };
 refresh(); setInterval(() => { if (!document.hidden) refresh(); }, 60000);
+
+$("ca-copy").onclick = async () => { try { await navigator.clipboard.writeText($("ca-hero").textContent.trim()); put("ca-copy", "Copied"); } catch (e) { put("ca-copy", "Select to copy"); } setTimeout(() => put("ca-copy", "Copy CA"), 2000); };
