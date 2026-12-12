@@ -1,15 +1,24 @@
 {
-  "schema": 1,
-  "network": "solana-mainnet",
-  "stage": "mainnet-preparation",
-  "identity": null,
-  "market": null,
-  "services": {
-    "deposit": false,
-    "redeem": false,
-    "trading": false,
-    "jupiter": false
-  },
-  "custody": "V1 threshold custody",
-  "note": "Official mint identity is published after finalized creation and verification. Identity publication is not service activation."
+ "schema": 1,
+ "network": "solana-mainnet",
+ "stage": "identity-published",
+ "identity": {
+  "mint": "75L4XYduBSteRKrcKPVu4ZAx22YgN27vmvwL8wj1emsc",
+  "program": "APZQVLQv8TehoRrNtBSduzsp2uJPRwsQLJRNdk41AYF6",
+  "config": "3A7nYJyJoiSmg3yi17VeNJE2yfBT3B2g7YRHixTncisP",
+  "upgradeAuthority": "9JcNRdj97QLZHfi4SBMypR77mtqCNeKBhphM8ombERKB",
+  "creationSignature": "2DUByPocpYBuqedhVu4bmiRjsyUAfcQeGMzhxt4Yv3wNAdoMBT6PMt6Z8GyHeuTrz9CjmvBK6pqZpt2WBEMV3Ky1",
+  "programSha256": "96f7cd87768a9aa540dfcff4f436a068a7a5fd639abcc9ade06e882cc3c9fcc9",
+  "programBytes": 98224,
+  "vault": "bc1qus9xd5tw7vv9g3aw0jyz4rh7g2t38zhw8xe7peyedmnsppfyf9qs9fenj5"
+ },
+ "market": null,
+ "services": {
+  "deposit": false,
+  "redeem": false,
+  "trading": false,
+  "jupiter": false
+ },
+ "custody": "V1: 2-of-3 Bitcoin multisig, all keys held by one operator; not audited",
+ "note": "Only this mint is BET. Verified on-chain by the website on every load."
 }
