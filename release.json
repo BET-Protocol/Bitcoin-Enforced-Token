@@ -1,9 +1,18 @@
 {
  "schema": 2,
  "network": "solana-mainnet",
- "stage": "launching",
- "token": null,
- "floorPool": null,
+ "stage": "live",
+ "token": {
+  "mint": "i4oE1DgCZ9sxmgCKAF58ovVSafbpJ8bdjuaUbMriBET",
+  "metadata": "CjBezeobDTfMzP1nG4MS3S63QU85m5JWszCti9yGH5oF",
+  "creationSignature": "2icq4x1yf4QF42kNSb6oux7bUwJ5Qrq1wHN94SugfooeyGgtfCRYd3n3oMpZq7HvVRQi1AeqyyEWci78kTTUG9Ch"
+ },
+ "floorPool": {
+  "pool": "66j9aKN3JhhfWPxNDZaFugL6Q1CxVdYz1cDantS9BL4D",
+  "position": "GAZJzrg3PAqun9WgUVrZPqcqEwFJv5tudCrn6ricva2i",
+  "lockedLiquidity": "430424028386556214370370370370",
+  "lockSignature": "BPm1Cd2WbeE9aLbNwEggBVveLExk1W7p4VtMLqg6prHJ9MG4jCnNCDHZWHR4ZjDqMTP9bjPBYQqegBtfg6gFFaH"
+ },
  "solPool": null,
  "params": {
   "name": "Bitcoin Enforced Token",
