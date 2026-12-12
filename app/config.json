@@ -1,0 +1,12 @@
+{
+ "network": "mainnet",
+ "solanaRpc": "https://solana-rpc.publicnode.com",
+ "explorers": [
+  "https://mempool.space/api",
+  "https://blockstream.info/api"
+ ],
+ "program": "APZQVLQv8TehoRrNtBSduzsp2uJPRwsQLJRNdk41AYF6",
+ "mint": "75L4XYduBSteRKrcKPVu4ZAx22YgN27vmvwL8wj1emsc",
+ "config": "3A7nYJyJoiSmg3yi17VeNJE2yfBT3B2g7YRHixTncisP",
+ "vaultAddress": "bc1qus9xd5tw7vv9g3aw0jyz4rh7g2t38zhw8xe7peyedmnsppfyf9qs9fenj5"
+}

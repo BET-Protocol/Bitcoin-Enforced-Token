@@ -1,7 +1,7 @@
 {
  "schema": 1,
  "network": "solana-mainnet",
- "stage": "identity-published",
+ "stage": "service-release",
  "identity": {
   "mint": "75L4XYduBSteRKrcKPVu4ZAx22YgN27vmvwL8wj1emsc",
   "program": "APZQVLQv8TehoRrNtBSduzsp2uJPRwsQLJRNdk41AYF6",
@@ -18,10 +18,10 @@
   "quote": "cbbtcf3aa214zXHbiAZQwf4122FBYbraNdFqgw4iMij"
  },
  "services": {
-  "deposit": false,
-  "redeem": false,
-  "trading": false,
-  "jupiter": false
+  "deposit": true,
+  "redeem": true,
+  "trading": true,
+  "jupiter": true
  },
  "custody": "V1: 2-of-3 Bitcoin multisig, all keys held by one operator; not audited",
  "note": "Only this mint is BET. Verified on-chain by the website on every load."
