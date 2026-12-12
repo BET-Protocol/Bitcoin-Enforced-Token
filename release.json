@@ -12,7 +12,11 @@
   "programBytes": 98224,
   "vault": "bc1qus9xd5tw7vv9g3aw0jyz4rh7g2t38zhw8xe7peyedmnsppfyf9qs9fenj5"
  },
- "market": null,
+ "market": {
+  "dex": "meteora",
+  "pair": "AzBRbvRDr8UaRVab8Jfps9MydpahGEoyZ4PxMZi9dnLy",
+  "quote": "cbbtcf3aa214zXHbiAZQwf4122FBYbraNdFqgw4iMij"
+ },
  "services": {
   "deposit": false,
   "redeem": false,
