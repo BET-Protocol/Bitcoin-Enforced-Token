@@ -1,4 +1,4 @@
-import {GENESIS,validateRelease,readState,verifyBinary,rpc,request,btcAddress,matureUtxos,marketPair,hex} from "./core.mjs";
+import {GENESIS,validateRelease,readState,verifyBinary,rpc,request,btcAddress,matureUtxos,marketPair,hex} from "./core.mjs?v=20261212b";
 const $=id=>document.getElementById(id), put=(id,v)=>{$(id).textContent=v}, fmt=v=>v.toLocaleString("en-US"), money=(v,d=2)=>{if(v===null||v===undefined||v===""||!Number.isFinite(Number(v))||Number(v)<0)throw Error("invalid price");return new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:d,minimumFractionDigits:Math.min(2,d)}).format(Number(v))};
 const registry="https://raw.githubusercontent.com/BET-Protocol/Bitcoin-Enforced-Token/main/release.json";
 let busy=false,identity=null,lastMint=null,lastPair=null;
