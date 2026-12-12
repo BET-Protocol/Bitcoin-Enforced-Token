@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#090f19">
+<title>BET technical documentation</title>
+<meta name="description" content="How BET works: the Solana controller program, the Bitcoin deposit and redemption formats, the reserve invariants, custody, and how to verify every claim yourself.">
+<link rel="icon" type="image/svg+xml" href="../assets/bet-logo.svg"><link rel="stylesheet" href="../assets/dashboard.css">
+<style>
+.doc{display:grid;grid-template-columns:230px 1fr;gap:40px;padding:36px 0 80px}
+.toc{position:sticky;top:20px;align-self:start;font-size:.88rem;border-left:1px solid var(--line);padding-left:16px}
+.toc a{display:block;color:var(--muted);text-decoration:none;padding:3px 0}.toc a:hover{color:var(--ink)}
+.prose{min-width:0;max-width:820px}.prose h1{font-size:clamp(2rem,4vw,2.8rem);letter-spacing:-.03em;margin:.2em 0 .3em}
+.prose h2{font-size:1.5rem;margin:2.2em 0 .5em;padding-top:.6em;border-top:1px solid var(--line)}.prose h3{font-size:1.1rem;margin:1.6em 0 .4em;color:var(--gold)}
+.prose p,.prose li{color:var(--muted)}.prose strong{color:var(--ink)}
+.prose code{font:.86em ui-monospace,Menlo,Consolas,monospace;background:var(--panel2);padding:.1em .35em;border-radius:5px;color:var(--ink);word-break:break-word}
+.prose pre{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px;overflow-x:auto;font:.84rem/1.55 ui-monospace,Menlo,Consolas,monospace;color:var(--ink)}
+.prose pre code{background:none;padding:0}
+.tbl{overflow-x:auto;margin:1em 0}.prose table{border-collapse:collapse;width:100%;font-size:.9rem}.prose th,.prose td{border:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top}.prose th{background:var(--panel2);color:var(--ink)}.prose td{color:var(--muted)}
+.callout{border:1px solid var(--line);border-left:4px solid var(--gold);background:var(--panel);border-radius:10px;padding:12px 16px;margin:1.2em 0}.callout p{margin:.3em 0}
+.ids td:last-child{font:.82rem ui-monospace,Menlo,monospace;color:var(--ink);word-break:break-all}
+@media (max-width:860px){.doc{grid-template-columns:1fr}.toc{position:static;border-left:0;padding:0;columns:2}}
+</style></head>
+<body><header class="top"><div class="wrap nav"><a class="brand" href="../"><img src="../assets/bet-logo.svg" alt="">BET</a><nav class="navlinks"><a href="../app/">App</a><a href="../#dashboard">Official mint</a><a href="./">Docs</a><a href="https://github.com/BET-Protocol/Bitcoin-Enforced-Token">Source</a><a href="https://x.com/BitcoinEnforced">X</a></nav></div></header>
+<main class="wrap doc">
+<nav class="toc" aria-label="Contents"><a href="#summary">Summary</a><a href="#trust">Trust model</a><a href="#identity">Addresses &amp; fingerprint</a><a href="#program">Controller program</a><a href="#accounts">Account layouts</a><a href="#instructions">Instructions</a><a href="#deposit">Deposit format</a><a href="#redeem">Redemption &amp; payouts</a><a href="#watcher">The watcher</a><a href="#reserve">Verify the reserve</a><a href="#market">Market &amp; liquidity</a><a href="#keys">Keys &amp; custody</a><a href="#build">Build from source</a><a href="#testing">Testing evidence</a><a href="#limits">Limitations &amp; roadmap</a></nav>
+<article class="prose">
+<div class="eyebrow">Technical documentation · controller V1.1</div>
+<h1>How BET works, and how to check it</h1>
+<p>BET is an SPL token on Solana where <strong>1 BET = 1 satoshi</strong>. It is issued only against bitcoin that has reached a public Bitcoin vault, and destroyed when redeemed for bitcoin. This page describes exactly what is enforced by code, what is trusted to the operator, and how to verify each claim yourself with public data. Nothing here asks you to trust our server.</p>
+
+<h2 id="summary">Summary</h2>
+<ul>
+<li><strong>Issuance:</strong> a Bitcoin transaction pays the vault and carries one <code>OP_RETURN</code> with the receiver's Solana address. After 6 confirmations (checked on two independent explorers) the operator's attestors call the controller program, which mints exactly the deposited sats as BET to that address. Each deposit can be used once.</li>
+<li><strong>Redemption:</strong> the holder calls the program's <em>burn</em> instruction with an amount and a Bitcoin address. The program burns the BET and creates an on-chain receipt. The operator pays the receipt from the vault (batched with other receipts), then records the payout <code>txid:vout</code> on the receipt after 6 confirmations.</li>
+<li><strong>Invariant:</strong> the program refuses any issue that would make <code>supply + pending &gt; reserve</code> or that is not covered by the attested vault balance.</li>
+<li><strong>Market:</strong> BET trades against Coinbase's cbBTC in a Meteora DAMM v2 pool concentrated at 0.98–1.02 sat per BET, routed by Jupiter.</li>
+</ul>
+
+<h2 id="trust">Trust model</h2>
+<p>V1 is a custodial pilot. Be precise about what that means:</p>
+<div class="tbl"><table><tr><th>Property</th><th>How it is guaranteed</th></tr>
+<tr><td>Only the controller can create BET</td><td><strong>Code.</strong> The SPL mint's authority is the controller's config PDA; freeze authority is none. Verifiable on-chain.</td></tr>
+<tr><td>BET supply never exceeds the recorded reserve</td><td><strong>Code.</strong> Checked inside every issue and burn.</td></tr>
+<tr><td>A Bitcoin deposit is minted at most once</td><td><strong>Code.</strong> Issue creates a PDA keyed by <code>(txid, vout)</code>; a second issue fails.</td></tr>
+<tr><td>A redemption is paid at most once</td><td><strong>Code + operator.</strong> A receipt can be settled once; the watcher writes each payout to disk before broadcasting and only re-sends it.</td></tr>
+<tr><td>Minted BET corresponds to a real, confirmed deposit</td><td><strong>Operator.</strong> 2 of 3 attestor keys must sign; the program cannot see Bitcoin. Anyone can audit every issue against the vault's history.</td></tr>
+<tr><td>Bitcoin in the vault is only spent for redemptions</td><td><strong>Operator.</strong> The vault is a 2-of-3 P2WSH multisig. In V1 all three keys are held by one operator. Bitcoin does not enforce redemptions.</td></tr>
+<tr><td>Program code cannot change</td><td><strong>Not yet.</strong> The program is upgradeable by the admin key during the pilot. The registry publishes the upgrade authority; the website checks the deployed code hash on every load.</td></tr>
+</table></div>
+<div class="callout"><p><strong>Bottom line:</strong> the code makes over-issuance and double-minting impossible, and makes every issue and redemption publicly auditable. It cannot stop a dishonest custodian from moving the vault's bitcoin. That is the trust you extend in V1. Independent key holders, an external audit, and locking upgrades are the next steps.</p></div>
+
+<h2 id="identity">Addresses &amp; fingerprint</h2>
+<p>Read live from the <a href="https://github.com/BET-Protocol/Bitcoin-Enforced-Token/blob/main/release.json">release registry</a>. They appear here as soon as the mint is created.</p>
+<div class="tbl"><table class="ids"><tr><th>Item</th><th>Value</th></tr>
+<tr><td>BET mint</td><td id="r-mint">published at launch</td></tr>
+<tr><td>Controller program</td><td id="r-program">published at launch</td></tr>
+<tr><td>Controller config (mint authority PDA)</td><td id="r-config">published at launch</td></tr>
+<tr><td>Program upgrade authority</td><td id="r-admin">published at launch</td></tr>
+<tr><td>Bitcoin vault (2-of-3 P2WSH)</td><td id="r-vault">published at launch</td></tr>
+<tr><td>Official pool (Meteora DAMM v2)</td><td id="r-pool">published at launch</td></tr>
+<tr><td>Program code SHA-256 (first 98,224 bytes of ProgramData)</td><td>96f7cd87768a9aa540dfcff4f436a068a7a5fd639abcc9ade06e882cc3c9fcc9</td></tr>
+<tr><td>cbBTC mint (pool quote token)</td><td>cbbtcf3aa214zXHbiAZQwf4122FBYbraNdFqgw4iMij</td></tr>
+</table></div>
+
+<h2 id="program">Controller program</h2>
+<p>A single native Solana program (about 140 lines of Rust, no frameworks) — <a href="https://github.com/BET-Protocol/Bitcoin-Enforced-Token/blob/main/program/src/lib.rs">program/src/lib.rs</a>. Monetary rules:</p>
+<pre><code>fee(a)      = ceil(a × 0.003)               // (a·30 + 9999) / 10000, redemption only
+valid(a)    = a ≥ 5,000  and  a − fee(a) ≥ 330  and  a ≤ 21,000,000 BTC
+coverage    : supply + pending ≤ reserve  and  reserve − pending ≤ observed</code></pre>
+<p><code>reserve</code> is the bitcoin the controller has recorded as backing; <code>pending</code> is the gross amount of open redemptions (burned, not yet settled); <code>observed</code> is the vault balance attested by the quorum with each issue and settle. Any number of redemptions may be open at once; issuing continues while they are.</p>
+
+<h2 id="accounts">Account layouts</h2>
+<p>All integers little-endian. PDAs: config <code>["config", mint]</code>, deposit record <code>["deposit", mint, txid, vout_le32]</code>, redemption receipt <code>["redeem", mint, holder, nonce]</code>.</p>
+<h3>Config (413 bytes)</h3>
+<div class="tbl"><table><tr><th>Offset</th><th>Field</th></tr>
+<tr><td>0</td><td>magic <code>BETCFG10</code></td></tr><tr><td>8</td><td>mint (32)</td></tr><tr><td>40</td><td>Bitcoin genesis hash (32)</td></tr><tr><td>72</td><td>vault P2WSH witness program (32)</td></tr><tr><td>104 / 126</td><td>treasury / operating P2WPKH scripts (22 each), refused as redemption destinations</td></tr><tr><td>148</td><td>3 attestor keys (96)</td></tr><tr><td>244</td><td>epoch u64</td></tr><tr><td>252</td><td>recorded reserve u64 (sats)</td></tr><tr><td>260</td><td>pending u64 (sats being redeemed)</td></tr><tr><td>268</td><td>revision u64 (bumped by every attested operation)</td></tr><tr><td>276</td><td>mode u8: 0 paused, 1 active, 2 migration proposed</td></tr><tr><td>277–413</td><td>proposed next vault, next keys, activation slot</td></tr></table></div>
+<h3>Redemption receipt (200 bytes)</h3>
+<div class="tbl"><table><tr><th>Offset</th><th>Field</th></tr><tr><td>0</td><td>magic <code>BETRED01</code></td></tr><tr><td>8</td><td>mint</td></tr><tr><td>40</td><td>holder</td></tr><tr><td>72</td><td>nonce (32 random bytes)</td></tr><tr><td>104</td><td>gross u64</td></tr><tr><td>112</td><td>destination script length</td></tr><tr><td>113</td><td>destination script (P2WPKH, P2WSH or P2TR)</td></tr><tr><td>147</td><td>fee u64</td></tr><tr><td>155</td><td>epoch u64</td></tr><tr><td>163</td><td>status: 0 open, 1 paid</td></tr><tr><td>164</td><td>payout txid (32)</td></tr><tr><td>196</td><td>payout output index u32</td></tr></table></div>
+<h3>Deposit record (92 bytes)</h3>
+<p><code>BETDEP10</code> · txid (32) · vout (4) · holder (32) · gross (8) · epoch (8). Its existence is what blocks a second mint of the same output.</p>
+
+<h2 id="instructions">Instructions</h2>
+<div class="tbl"><table><tr><th>Tag</th><th>Name</th><th>Data</th><th>Authorization</th></tr>
+<tr><td>0</td><td>Initialize</td><td>genesis, vault, treasury, operating, 3 keys</td><td>fresh mint key + 2 of 3 attestors; starts paused</td></tr>
+<tr><td>1</td><td>Issue</td><td>revision, txid, vout, holder, gross, observed (93 B)</td><td>2 of 3 attestors; mode active</td></tr>
+<tr><td>2</td><td>Burn (redeem)</td><td>revision (ignored), nonce, gross, len, destination</td><td>the holder</td></tr>
+<tr><td>3</td><td>Settle</td><td>revision, payout txid, vout, observed (53 B)</td><td>2 of 3 attestors</td></tr>
+<tr><td>4</td><td>Pause</td><td>—</td><td>any 1 attestor</td></tr>
+<tr><td>5</td><td>Resume</td><td>revision, observed</td><td>2 of 3; no open redemptions</td></tr>
+<tr><td>6–8</td><td>Propose / activate / cancel vault migration</td><td>new vault + keys</td><td>2 of 3 old (+ 2 of 3 new to activate) after a 216,000-slot delay</td></tr></table></div>
+<p>Transaction ids are in the usual displayed (big-endian) byte order. Custom error codes: 1 malformed, 4 bad argument, 5 amount, 6 quorum, 8 token/mint, 9 config, 10 stale revision, 11 coverage, 12 receipt, 13 wrong state.</p>
+
+<h2 id="deposit">Deposit format (Bitcoin → BET)</h2>
+<p>A deposit is any Bitcoin transaction with:</p>
+<ol><li>exactly one output paying the vault address, of at least 5,000 sats;</li><li>exactly one <code>OP_RETURN</code> output, which must be:</li></ol>
+<pre><code>6a 24 42455431 &lt;32-byte Solana wallet public key&gt;
+      "BET1"</code></pre>
+<p>The key must be a normal wallet (on the ed25519 curve), not a program address. The BET app builds this as a PSBT that the user's own wallet signs. Before broadcasting, the page re-checks that the wallet changed neither inputs nor outputs. Anything else that reaches the vault — a plain transfer, a malformed or off-curve tag, an amount below 5,000 sats — is <strong>held and never minted</strong>. Because exchanges cannot add the tag, deposits must come from a self-custody wallet.</p>
+
+<h2 id="redeem">Redemption &amp; payouts (BET → Bitcoin)</h2>
+<p>The holder signs <em>burn</em> with a random 32-byte nonce, the amount and a destination script. The program burns the BET, adds the amount to <code>pending</code> and creates the receipt. The payout is:</p>
+<pre><code>paid to you = gross − fee(gross) − your share of the Bitcoin network fee</code></pre>
+<p>New receipts are collected for up to 10 minutes and paid together in one Bitcoin transaction, one output each. Every receipt in a batch pays an equal share of the network fee. The rehearsal paid 6 redemptions in one 344 vB transaction (115 sats each). The batch never removes more than the sum of the burned amounts from the vault. If the network fee would push a small redemption below dust, it waits for lower fees rather than being paid at a loss. After 6 confirmations each receipt is settled against its own <code>(txid, vout)</code>: <code>reserve</code> and <code>pending</code> drop by the gross amount, and the 0.3% fee stays in the vault as surplus.</p>
+
+<h2 id="watcher">The watcher (operator automation)</h2>
+<ul>
+<li>It runs on the operator's server with <strong>no inbound network service</strong>: it only reads Bitcoin (mempool.space and blockstream.info, which must agree exactly) and Solana, and sends transactions it has verified.</li>
+<li>It mints only outputs that are mature (6 confirmations) on both explorers, in the best chain and unspent.</li>
+<li>Payouts spend only coins that are already minted, or change from earlier payouts. Change is recognized because every input of its transaction is the vault, which only the vault keys can sign. Held deposits are never spent.</li>
+<li>Each payout batch is written to disk with exclusive-create <em>before</em> broadcast, and afterwards only re-sent, never rebuilt.</li>
+<li>Automatic payouts are capped at 0.1 BTC per redemption and 0.5 BTC per 24 hours. Larger ones wait for a manual approval.</li>
+<li>Source: <a href="https://github.com/BET-Protocol/Bitcoin-Enforced-Token/tree/main/src/app">src/app</a>.</li>
+</ul>
+
+<h2 id="reserve">Verify the reserve yourself</h2>
+<pre><code># 1. BET in circulation (and mint/freeze authority)
+spl-token display &lt;MINT&gt; --url mainnet-beta
+
+# 2. Bitcoin in the vault
+curl -s https://mempool.space/api/address/&lt;VAULT&gt;/utxo | jq '[.[].value]|add'
+
+# 3. Controller ledger: reserve @252, pending @260, mode @276
+solana account &lt;CONFIG&gt; --url mainnet-beta --output json \
+  | jq -r '.account.data[0]' | base64 -d | od -An -tu8 -j252 -N16
+
+# 4. Deployed code = published source
+solana program dump &lt;PROGRAM&gt; bet.so --url mainnet-beta
+head -c 98224 bet.so | sha256sum   # must be 96f7cd87…c3c9fcc9</code></pre>
+<p>Expected: vault ≥ BET in circulation, and <code>reserve ≥ supply + pending</code>. Coins from a payout that is still confirming briefly show up as change; the website counts them the same way. The website's dashboard runs these same checks in your browser on every load.</p>
+
+<h2 id="market">Market &amp; liquidity</h2>
+<p>The official pool is a Meteora DAMM v2 concentrated-liquidity pool, BET/cbBTC, initialized at exactly 1 BET = 1 sat, with liquidity in the range 0.98–1.02 and a 0.10% fee. It was seeded with BET minted from the operator's own BTC deposit and cbBTC bought with SOL. The LP position is held by the operator's recipient wallet and is <strong>not locked</strong>; the operator can withdraw it (disclosed on purpose). Redemption, not the pool, is what anchors BET to bitcoin. cbBTC is issued by Coinbase and has a freeze authority.</p>
+
+<h2 id="keys">Keys &amp; custody</h2>
+<div class="tbl"><table><tr><th>Role</th><th>Controls</th></tr>
+<tr><td>Payer</td><td>Pays Solana fees and rent; no authority over BET</td></tr>
+<tr><td>Attestors ×3 (2 of 3)</td><td>Issue, settle, resume, migration</td></tr>
+<tr><td>Bitcoin cosigners ×3 (2 of 3)</td><td>Spend the vault (BIP48 m/48'/0'/0'/2', sorted multisig)</td></tr>
+<tr><td>Admin</td><td>Program upgrade authority, token metadata</td></tr>
+<tr><td>Recipient</td><td>Initial BET and the pool LP position</td></tr></table></div>
+<p>In V1 all keys are on one hardened server, with an encrypted offline backup. Before launch, emergency recovery was tested: the whole vault was swept using cosigners 2 and 3, which include the backup key.</p>
+
+<h2 id="build">Build from source</h2>
+<pre><code>git clone https://github.com/BET-Protocol/Bitcoin-Enforced-Token && cd Bitcoin-Enforced-Token/program
+cargo-build-sbf --arch v3 -- --locked      # cargo-build-sbf 4.4.0, platform-tools v1.57, solana-program 2.3.0
+sha256sum target/deploy/bet_gate.so       # 96f7cd87768a9aa540dfcff4f436a068a7a5fd639abcc9ade06e882cc3c9fcc9</code></pre>
+<p>Byte-identical rebuilds depend on using the same toolchain. If your hash differs, compare the dumped on-chain bytes with ours and read the source. A containerized verifiable build is on the roadmap.</p>
+
+<h2 id="testing">Testing evidence</h2>
+<p>Before mainnet, the full launch was rehearsed end to end. The test used a local Solana validator with mainnet's feature set and rent, a clone of the real cbBTC mint, and a private Bitcoin regtest network behind two explorer interfaces. It covered deploy, mint, activate, first issue, buying cbBTC, creating the pool, a real swap round trip, a partial liquidity withdrawal, and the browser app driven through a stand-in wallet. Results of the latest runs:</p>
+<ul>
+<li>All refusal tests passed: second mint, issue while paused, issue at 1 confirmation, wrong output, replayed deposit, second pool, burn below 5,000, settle replay.</li>
+<li>Deposits of 5,000 and 1,100,000 sats were minted; malformed, untagged and below-minimum deposits were held.</li>
+<li>Six concurrent redemptions from two users were paid in one Bitcoin transaction. Re-running the watcher produced no double payment. A deposit arriving while those redemptions were open was minted.</li>
+<li>A 5,000 BET redemption delivered 4,870 sats.</li>
+<li>The final state was fully backed: supply = reserve ≤ vault.</li>
+</ul>
+<p>The owner's first real deposit and redemption on mainnet are the final check of the live wallet integration.</p>
+
+<h2 id="limits">Limitations &amp; roadmap</h2>
+<ul>
+<li>Custody is a single operator; there has been no external audit; the program is upgradeable during the pilot.</li>
+<li>Deposits need a self-custody wallet that can sign a PSBT with an <code>OP_RETURN</code> (the app uses Phantom). Exchange withdrawals cannot carry the tag.</li>
+<li>Minting waits for 6 Bitcoin confirmations (about an hour). Trading on Solana is instant.</li>
+<li>The operator pays Solana rent for each new deposit record (≈0.0015 SOL).</li>
+<li><strong>Next:</strong> independent cosigners and attestors, an external review, a verifiable build, then removing the upgrade authority. Longer term: Bitcoin-enforced redemption.</li>
+</ul>
+<p class="fine">Questions or a problem you found: <a href="https://x.com/BitcoinEnforced">@BitcoinEnforced</a> or a GitHub issue. Never share a recovery phrase with anyone.</p>
+</article></main>
+<script type="module">
+const set = (id, v) => { if (v) document.getElementById(id).textContent = v; };
+try {
+  const r = await (await fetch('https://raw.githubusercontent.com/BET-Protocol/Bitcoin-Enforced-Token/main/release.json?v=' + Date.now(), {cache: 'no-store'})).json();
+  if (r.identity) { set('r-mint', r.identity.mint); set('r-program', r.identity.program); set('r-config', r.identity.config); set('r-admin', r.identity.upgradeAuthority); set('r-vault', r.identity.vault); }
+  if (r.market) set('r-pool', r.market.pair);
+} catch {}
+</script>
+</body></html>

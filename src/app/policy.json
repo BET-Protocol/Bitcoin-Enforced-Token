@@ -1,0 +1,5 @@
+{
+  "_note": "BET watcher policy. Amounts in sats (1 BET = 1 sat); null = no limit. Deposits have no cap (every mint is backed 1:1 by confirmed BTC). Payouts are automatic up to maxAutoPaySats per redemption and maxAutoPayDaySats per 24h in total; anything above waits for: node app/watcher.mjs approve <receipt>. New redemptions are collected for batchWaitSeconds and paid together (up to maxBatch per Bitcoin transaction) so each pays only a share of the network fee.",
+  "mainnet":   {"maxDepositSats": null, "maxSupplySats": null, "autoPay": true, "maxAutoPaySats": 10000000, "maxAutoPayDaySats": 50000000, "batchWaitSeconds": 600, "maxBatch": 50, "minPayerSol": 0.02, "maxFeeRate": 100, "minFeeRate": 1, "maxMintsPerRun": 60, "mintsPerTx": 3, "settlesPerTx": 6},
+  "rehearsal": {"maxDepositSats": null, "maxSupplySats": null, "autoPay": true, "maxAutoPaySats": 10000000, "maxAutoPayDaySats": 50000000, "batchWaitSeconds": 0,   "maxBatch": 50, "minPayerSol": 0.02, "maxFeeRate": 100, "minFeeRate": 2, "maxMintsPerRun": 60, "mintsPerTx": 3, "settlesPerTx": 6}
+}
