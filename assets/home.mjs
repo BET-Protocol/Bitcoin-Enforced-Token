@@ -43,9 +43,21 @@ async function protocol() {
   put("slot", "Solana finalized slot " + fmt(s.slot));
   try { const xs = await request("https://api.dexscreener.com/token-pairs/v1/solana/" + mint); const v = xs.reduce((t, p) => t + (p.volume?.h24 || 0), 0); put("volume", usd(v)); } catch (e) {}
 }
+const ENGINE = "AubJUKjae2jjCGQJDzsZQbaFmTzTFADwR1aNc3caz5fB";
+async function engineFeed() {
+  try {
+    const sigs = await rpc("getSignaturesForAddress", [ENGINE, {limit: 200}]);
+    const burns = sigs.filter(s => !s.err && /BET Block Burn \| Bitcoin block (\d+)/.test(s.memo || "")).map(s => ({sig: s.signature, time: s.blockTime, height: Number(/Bitcoin block (\d+)/.exec(s.memo)[1])}));
+    const day = Date.now() / 1000 - 86400;
+    put("engine-24h", fmt(burns.filter(b => b.time >= day).length));
+    if (burns.length) { put("engine-last", "#" + fmt(burns[0].height)); put("engine-last-src", new Date(burns[0].time * 1000).toLocaleString()); }
+    else { put("engine-last", "—"); put("engine-last-src", "waiting for the next Bitcoin block"); }
+    $("engine-list").replaceChildren(...burns.slice(0, 8).map(b => { const li = document.createElement("li"); const a = document.createElement("a"); a.href = "https://solscan.io/tx/" + b.sig; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = "Bitcoin block " + fmt(b.height) + " · BET bought and burned"; const t = document.createElement("span"); t.textContent = new Date(b.time * 1000).toLocaleTimeString(); li.append(a, t); return li; }));
+  } catch (e) { put("engine-24h", "—"); }
+}
 async function refresh() {
   if (busy) return; busy = true; $("refresh").disabled = true; for (const id of TILES) { if (id !== "btc-price") { put(id, "—"); $(id).className = "value"; } }
-  try { await network(); await protocol(); put("updated", "Updated " + new Date().toLocaleTimeString()); } finally { busy = false; $("refresh").disabled = false; }
+  try { await network(); await protocol(); await engineFeed(); put("updated", "Updated " + new Date().toLocaleTimeString()); } finally { busy = false; $("refresh").disabled = false; }
 }
 $("refresh").onclick = refresh;
 $("copy").onclick = async () => { if (!mint) return; try { await navigator.clipboard.writeText(mint); put("copy", "Copied"); } catch (e) { put("copy", "Select to copy"); } setTimeout(() => put("copy", "Copy"), 2000); };
