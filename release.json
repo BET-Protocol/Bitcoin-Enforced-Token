@@ -33,5 +33,12 @@
   "note": "First BET (0 decimals, minted per BTC deposit). Retired in December 2026 because Jupiter never indexed it (almost certainly because of its 0 decimals). Every unit was held by the project; it was withdrawn from its pools and burned, and the vault bitcoin was returned. No one else held it."
  },
  "note": "Only the mint in token.mint is BET. The website verifies it on Solana on every load.",
- "burns": []
+ "burns": [
+  {
+   "bet": "14707.478750",
+   "cbBtcSats": "14811",
+   "signature": "27aH7KhhLPdTSjETJUs9xXFrsY9zRY6Y8ZoN6i5pfbpg8J8SVW5dZLrf5eJbREqKQrZF9NpeNfqzopmgKuE7Mc3C",
+   "time": "2026-12-13T00:31:59.664Z"
+  }
+ ]
 }
