@@ -312,13 +312,22 @@ async function buybackBurn() {
   const [pos] = await amm.getUserPositionByPool(POOL, OWNER.publicKey); assert(pos, 'no floor position');
   let ps = await amm.fetchPoolState(POOL);
   const before = await verify();
+  // --claimed-sats=N: the owner already claimed N sats of fees by hand (e.g. in the Meteora UI); skip the claim and burn share% of N.
+  const preClaimed = opt('claimed-sats') ? BigInt(opt('claimed-sats')) : null;
+  let claimSig, claimed;
+  if (preClaimed !== null) {
+    assert(preClaimed > 0n, '--claimed-sats must be > 0');
+    assert((await tokenBal(cbAta)) >= preClaimed * share / 100n, 'owner cbBTC balance is below the burn share');
+    claimSig = 'manual-claim'; claimed = preClaimed;
+  } else {
   // 1) claim fees
   const ct = await amm.claimPositionFee({owner: OWNER.publicKey, position: pos.position, pool: POOL, positionNftAccount: pos.positionNftAccount, tokenAMint: ps.tokenAMint, tokenBMint: ps.tokenBMint, tokenAVault: ps.tokenAVault, tokenBVault: ps.tokenBVault, tokenAProgram: TOKEN_PROGRAM_ID, tokenBProgram: TOKEN_PROGRAM_ID, receiver: OWNER.publicKey, feePayer: OWNER.publicKey});
   const cb = await buildTx(ct.instructions.filter(i => !i.programId.equals(ComputeBudgetProgram.programId)), [OWNER], OWNER);
   if (!SEND) return out({dryRun: true, simulated: 'claim ok', share: Number(share), note: 'swap + burn are simulated after the claim lands'});
   const c0 = await tokenBal(cbAta);
-  const claimSig = await sendFinal(cb, 'claim-for-burn');
-  const claimed = (await tokenBal(cbAta)) - c0;
+  claimSig = await sendFinal(cb, 'claim-for-burn');
+  claimed = (await tokenBal(cbAta)) - c0;
+  }
   const spend = claimed * share / 100n;
   if (spend < minSats) return out({claimSignature: claimSig, claimedSats: claimed, spentSats: 0n, note: `share ${spend} sats below --min-sats ${minSats}; kept for next time`});
   // 2) buy BET with the burn share
@@ -326,6 +335,7 @@ async function buybackBurn() {
   const q = amm.getQuote({inAmount: new BN(spend.toString()), inputTokenMint: CBBTC, slippage: 1, poolState: ps, currentTime: Math.floor(Date.now() / 1000), currentSlot: 0, tokenADecimal: P.decimals, tokenBDecimal: 8});
   const st = await amm.swap({payer: OWNER.publicKey, pool: POOL, inputTokenMint: CBBTC, outputTokenMint: MINT, amountIn: new BN(spend.toString()), minimumAmountOut: q.minSwapOutAmount,
     tokenAVault: ps.tokenAVault, tokenBVault: ps.tokenBVault, tokenAMint: ps.tokenAMint, tokenBMint: ps.tokenBMint, tokenAProgram: TOKEN_PROGRAM_ID, tokenBProgram: TOKEN_PROGRAM_ID, referralTokenAccount: null});
+  if (!SEND) return out({dryRun: true, claimedSats: claimed, spendSats: spend, quote: Object.fromEntries(Object.entries(q).map(([k,v]) => [k, v?.toString?.() ?? v]))});
   const b0 = await tokenBal(betAta);
   const swapSig = await sendFinal(await buildTx(st.instructions.filter(i => !i.programId.equals(ComputeBudgetProgram.programId)), [OWNER], OWNER), 'buyback');
   let bought = (await tokenBal(betAta)) - b0; assert(bought > 0n, 'buyback received no BET');

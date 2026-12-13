@@ -3,11 +3,12 @@ const $ = id => document.getElementById(id), put = (id, v) => { $(id).textConten
 const fmt = (v, d = 0) => Number(v).toLocaleString("en-US", {maximumFractionDigits: d, minimumFractionDigits: d});
 const usd = (v, d = 2) => new Intl.NumberFormat("en-US", {style: "currency", currency: "USD", maximumFractionDigits: d, minimumFractionDigits: Math.min(2, d)}).format(v);
 const ok = (id, good, yes, no) => { put(id, good ? yes : no); $(id).className = "value " + (good ? "good" : "bad"); };
-let busy = false, mint = null, btcUsd = null;
+let busy = false, mint = null, btcUsd = null, nextBurnBlock = null, burnsDone = null;
+function showBurnCount() { if (burnsDone === null) return; put("burn-count", burnsDone ? fmt(burnsDone) : "None yet"); put("burn-count-src", burnsDone ? "each one a public Solana transaction" : (nextBurnBlock ? "first scheduled burn at Bitcoin block " + fmt(nextBurnBlock) : "the first one runs at the next difficulty adjustment")); }
 const TILES = ["gfloor", "burned", "price", "price-usd", "circulating", "pool-btc", "locked", "backed", "supply", "authority", "volume", "btc-price"];
 
 async function network() {
-  try { const h = Number((await request("https://mempool.space/api/blocks/tip/height", {}, "text")).trim()); if (Number.isSafeInteger(h) && h > 0) { const next = Math.ceil((h + 1) / 2016) * 2016, left = next - h; put("next-burn", "in " + fmt(left) + " blocks"); put("next-burn-src", "Bitcoin block " + fmt(next) + " · about " + fmt(left * 10 / 60 / 24, 1) + " days"); } } catch (e) {}
+  try { const h = Number((await request("https://mempool.space/api/blocks/tip/height", {}, "text")).trim()); if (Number.isSafeInteger(h) && h > 0) { const next = Math.ceil((h + 1) / 2016) * 2016, left = next - h; put("next-burn", "in " + fmt(left) + " blocks"); put("next-burn-src", "Bitcoin block " + fmt(next) + " · about " + fmt(left * 10 / 60 / 24, 1) + " days"); nextBurnBlock = next; showBurnCount(); } } catch (e) {}
   try { const p = await request("https://mempool.space/api/v1/prices"); if (Number.isFinite(p.USD) && p.USD > 0) { btcUsd = p.USD; put("btc-price", usd(p.USD, 0)); put("sat-usd", usd(p.USD / 1e8, 6)); } } catch (e) {}
 }
 async function protocol() {
@@ -15,7 +16,7 @@ async function protocol() {
   try { r = validateRelease(await request(REGISTRY + "?v=" + Date.now())); } catch (e) { put("state", "Registry unreachable"); put("state-msg", "The official registry could not be read. Do not trust any address until this page verifies it."); return; }
   put("retired", r.retired.mint);
   const burns = Array.isArray(r.burns) ? r.burns : [];
-  put("burn-count", burns.length ? fmt(burns.length) : "None yet");
+  burnsDone = burns.length; showBurnCount();
   $("burn-list").replaceChildren(...burns.slice().reverse().slice(0, 10).map(b => { const li = document.createElement("li"); const a = document.createElement("a"); a.href = "https://solscan.io/tx/" + b.signature; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = fmt(Number(b.bet), 2) + " BET burned"; const t = document.createElement("span"); t.textContent = new Date(b.time).toLocaleDateString() + " · " + fmt(Number(b.cbBtcSats)) + " sats of fees"; li.append(a, t); return li; }));
   if (!r.token) { put("state", "Launching"); put("state-msg", "The new BET mint address appears here the moment it is created. Only trust the address shown here and on @BitcoinEnforced."); put("mint", "Published here at launch"); return; }
   mint = r.token.mint; put("mint", mint); put("pool", r.floorPool.pool);
@@ -50,4 +51,4 @@ $("refresh").onclick = refresh;
 $("copy").onclick = async () => { if (!mint) return; try { await navigator.clipboard.writeText(mint); put("copy", "Copied"); } catch (e) { put("copy", "Select to copy"); } setTimeout(() => put("copy", "Copy"), 2000); };
 refresh(); setInterval(() => { if (!document.hidden) refresh(); }, 60000);
 
-$("ca-copy").onclick = async () => { try { await navigator.clipboard.writeText($("ca-hero").textContent.trim()); put("ca-copy", "Copied"); } catch (e) { put("ca-copy", "Select to copy"); } setTimeout(() => put("ca-copy", "Copy CA"), 2000); };
+$("ca-copy").onclick = async () => { try { await navigator.clipboard.writeText($("ca-hero").textContent.trim()); put("ca-copy", "Copied"); } catch (e) { put("ca-copy", "Select to copy"); } setTimeout(() => put("ca-copy", "Copy address"), 2000); };
